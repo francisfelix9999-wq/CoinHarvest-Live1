@@ -129,8 +129,7 @@ async function startWebhook(deps: Deps): Promise<Server> {
  * retried after a delay. Telegram does not send such updates in practice.
  */
 async function runPolling(deps: Deps, signal: AbortSignal): Promise<void> {
-  const { config, logger, api, ledger, handleUpdate } = deps;
-  void config;
+  const { logger, api, ledger, handleUpdate } = deps;
 
   await api.deleteWebhook(false);
   logger.info({ mode: "polling" }, "bot polling");
@@ -166,3 +165,93 @@ async function runPolling(deps: Deps, signal: AbortSignal): Promise<void> {
       const updateId = parsed.data.update_id;
 
       if (ledger.claim(updateId) === "duplicate") {
+        offset = updateId + 1;
+        continue;
+      }
+
+      try {
+        await handleUpdate(update);
+        ledger.complete(updateId);
+      } catch (error) {
+        ledger.fail(updateId);
+        logger.error({ updateId, errorName: errorName(error) }, "update handler failed");
+        await sleep(RETRY_DELAY_MS, signal);
+        break;
+      }
+
+      offset = updateId + 1;
+    }
+  }
+}
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const logger = createLogger(config);
+  const ledgerDb = createDatabase({ databasePath: config.databasePath });
+  const api = createTelegramApi({ telegramBotToken: config.telegramBotToken });
+
+  const runtime: Deps = {
+    config,
+    logger,
+    api,
+    ledger: createUpdateLedger(ledgerDb),
+    handleUpdate: createCommandHandler({ api, logger }),
+  };
+
+  const pruneTimer = setInterval(() => {
+    const removed = runtime.ledger.prune(config.processedUpdateRetentionSeconds);
+    if (removed > 0) {
+      logger.info({ removed }, "pruned processed updates");
+    }
+  }, PRUNE_INTERVAL_MS);
+
+  const controller = new AbortController();
+  let server: Server | null = null;
+  let pollingDone: Promise<void> | null = null;
+
+  let shuttingDown = false;
+  const shutdown = async (signalName: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    logger.info({ signal: signalName }, "shutting down");
+    clearInterval(pruneTimer);
+    controller.abort();
+    try {
+      if (server !== null) {
+        await closeServer(server);
+      }
+      if (pollingDone !== null) {
+        await pollingDone;
+      }
+    } finally {
+      closeDatabase(ledgerDb);
+    }
+  };
+
+  try {
+    if (config.mode === "webhook") {
+      server = await startWebhook(runtime);
+    } else {
+      pollingDone = runPolling(runtime, controller.signal).catch((error: unknown) => {
+        logger.error({ errorName: errorName(error) }, "polling stopped");
+        process.exitCode = 1;
+        void shutdown("polling-failed");
+      });
+    }
+  } catch (error) {
+    clearInterval(pruneTimer);
+    closeDatabase(ledgerDb);
+    throw error;
+  }
+
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : "unknown startup error";
+  process.stderr.write(`Failed to start bot: ${message}\n`);
+  process.exitCode = 1;
+});
