@@ -1,134 +1,59 @@
 import { Bot, InlineKeyboard } from "grammy";
-import fs from "node:fs";
+import type Database from "better-sqlite3";
 
-const BOT_TOKEN = process.env.BOT_TOKEN;
-const CHANNEL = process.env.CHANNEL_USERNAME; // example: @yourchannel
-const DATA_FILE = process.env.DATA_FILE ?? "airdrop-data.json";
+export function createAirdropBot(token: string, channel: string, db: Database.Database) {
+  db.exec(`CREATE TABLE IF NOT EXISTS airdrop_users (
+    id INTEGER PRIMARY KEY,
+    points INTEGER NOT NULL DEFAULT 0,
+    referrals INTEGER NOT NULL DEFAULT 0,
+    claimed INTEGER NOT NULL DEFAULT 0
+  )`);
 
-if (!BOT_TOKEN || !CHANNEL) {
-  console.error("Missing BOT_TOKEN or CHANNEL_USERNAME");
-  process.exit(1);
-}
+  const bot = new Bot(token);
+  const find = db.prepare("SELECT * FROM airdrop_users WHERE id = ?");
+  const create = db.prepare("INSERT OR IGNORE INTO airdrop_users (id) VALUES (?)");
+  const refer = db.prepare("UPDATE airdrop_users SET referrals = referrals + 1, points = points + 50 WHERE id = ?");
+  const claim = db.prepare("UPDATE airdrop_users SET claimed = 1, points = points + 100 WHERE id = ? AND claimed = 0");
 
-const REFERRAL_POINTS = 50;
-const CHANNEL_POINTS = 100;
+  const menu = new InlineKeyboard()
+    .text("Claim channel reward", "claim").row()
+    .text("My referral link", "referral").row()
+    .text("My points", "points");
 
-type User = {
-  id: number;
-  name: string;
-  points: number;
-  referrals: number;
-  referredBy?: number;
-  channelClaimed: boolean;
-};
-type Db = { users: Record<string, User> };
+  bot.command("start", async (ctx) => {
+    if (!ctx.from) return;
+    const isNew = create.run(ctx.from.id).changes === 1;
+    const ref = Number(ctx.match);
+    if (isNew && ref > 0 && ref !== ctx.from.id) refer.run(ref);
+    await ctx.reply("Welcome! Earn points below.", { reply_markup: menu });
+  });
 
-function loadDb(): Db {
-  try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, "utf8")) as Db;
-  } catch {
-    return { users: {} };
-  }
-}
-
-function saveDb(): void {
-  const tmp = `${DATA_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DATA_FILE);
-}
-
-const db = loadDb();
-
-function getOrCreate(id: number, name: string): { user: User; isNew: boolean } {
-  const key = String(id);
-  const existing = db.users[key];
-  if (existing) return { user: existing, isNew: false };
-  const user: User = { id, name, points: 0, referrals: 0, channelClaimed: false };
-  db.users[key] = user;
-  return { user, isNew: true };
-}
-
-const bot = new Bot(BOT_TOKEN);
-
-const menu = new InlineKeyboard()
-  .text("✅ Claim channel reward", "claim_channel").row()
-  .text("👥 My referral link", "referral").row()
-  .text("💰 My points", "points");
-
-bot.command("start", async (ctx) => {
-  const from = ctx.from;
-  if (!from) return;
-
-  const { user, isNew } = getOrCreate(from.id, from.first_name);
-
-  // Referral: only for brand-new users, only with a valid referrer, never self.
-  const refText = ctx.match?.trim();
-  if (isNew && refText && /^\d+$/.test(refText)) {
-    const refId = Number(refText);
-    const referrer = db.users[String(refId)];
-    if (refId !== from.id && referrer) {
-      user.referredBy = refId;
-      referrer.referrals += 1;
-      referrer.points += REFERRAL_POINTS;
+  bot.callbackQuery("claim", async (ctx) => {
+    create.run(ctx.from.id);
+    let text = "Join the channel first, then try again.";
+    try {
+      const m = await ctx.api.getChatMember(channel, ctx.from.id);
+      if (["member", "administrator", "creator"].includes(m.status)) {
+        text = claim.run(ctx.from.id).changes ? "Verified! +100 points" : "Already claimed.";
+      }
+    } catch (err) {
+      console.error(err);
+      text = "Could not check membership. Try again later.";
     }
-  }
+    await ctx.answerCallbackQuery({ text, show_alert: true });
+  });
 
-  saveDb();
+  bot.callbackQuery("referral", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply(`https://t.me/${ctx.me.username}?start=${ctx.from.id}`);
+  });
 
-  await ctx.reply(
-    `Welcome${isNew ? "" : " back"}, ${from.first_name}!\n\n` +
-      `Complete the tasks below to earn points.`,
-    { reply_markup: menu },
-  );
-});
+  bot.callbackQuery("points", async (ctx) => {
+    create.run(ctx.from.id);
+    const u = find.get(ctx.from.id) as { points: number; referrals: number };
+    await ctx.answerCallbackQuery();
+    await ctx.reply(`Points: ${u.points}\nReferrals: ${u.referrals}`);
+  });
 
-bot.callbackQuery("claim_channel", async (ctx) => {
-  const { user } = getOrCreate(ctx.from.id, ctx.from.first_name);
-
-  if (user.channelClaimed) {
-    await ctx.answerCallbackQuery({ text: "You already claimed this reward.", show_alert: true });
-    return;
-  }
-
-  try {
-    const member = await bot.api.getChatMember(CHANNEL, ctx.from.id);
-    const isMember = ["member", "administrator", "creator"].includes(member.status);
-
-    if (!isMember) {
-      await ctx.answerCallbackQuery({ text: "Join the channel first, then try again.", show_alert: true });
-      return;
-    }
-
-    user.channelClaimed = true;
-    user.points += CHANNEL_POINTS;
-    saveDb();
-    await ctx.answerCallbackQuery({ text: `Verified! +${CHANNEL_POINTS} points`, show_alert: true });
-  } catch (err) {
-    console.error("Membership check failed:", err);
-    await ctx.answerCallbackQuery({
-      text: "Could not check membership. Make sure the bot is an admin of the channel.",
-      show_alert: true,
-    });
-  }
-});
-
-bot.callbackQuery("referral", async (ctx) => {
-  const link = `https://t.me/${ctx.me.username}?start=${ctx.from.id}`;
-  await ctx.answerCallbackQuery();
-  await ctx.reply(
-    `Share your link. You earn ${REFERRAL_POINTS} points for each new person who starts the bot with it:\n\n${link}`,
-  );
-});
-
-bot.callbackQuery("points", async (ctx) => {
-  const { user } = getOrCreate(ctx.from.id, ctx.from.first_name);
-  await ctx.answerCallbackQuery();
-  await ctx.reply(`Points: ${user.points}\nReferrals: ${user.referrals}`);
-});
-
-bot.catch((err) => {
-  console.error("Bot error:", err.error);
-});
-
-bot.start();
-console.log("Airdrop bot running");
+  return bot;
+}
