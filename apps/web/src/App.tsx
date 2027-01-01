@@ -2,19 +2,6 @@ import { useEffect, useState } from "react";
 import type { TelegramUser } from "@tmb/shared";
 import { ApiClientError, api, setSessionToken } from "./api/client";
 
-/**
- * Root component for the Telegram Mini App.
- *
- * Sign-in flow:
- *   1. Read raw initData from window.Telegram.WebApp. Never use initDataUnsafe.
- *   2. Send initData to POST /v1/auth/session. The server verifies the signature.
- *   3. Keep the returned session token in memory only, via setSessionToken.
- *
- * Outside Telegram, initData is empty, so the app shows a message instead of
- * attempting a sign-in that the server would reject.
- */
-
-/** The subset of the Telegram WebApp object this app uses. */
 interface TelegramWebApp {
   readonly initData: string;
   ready(): void;
@@ -35,25 +22,63 @@ type AppState =
   | { readonly status: "ready"; readonly user: TelegramUser }
   | { readonly status: "error"; readonly message: string };
 
-const GENERIC_ERROR = "Something went wrong. Please close and reopen the app.";
+const MAX_ENERGY = 500;
 
-function getWebApp(): TelegramWebApp | undefined {
-  return window.Telegram?.WebApp;
-}
+function CoinGame({ name }: { name: string }) {
+  const [game, setGame] = useState({ score: 0, energy: MAX_ENERGY });
+  const [pressed, setPressed] = useState(false);
 
-/** Shows the server's safe message for API errors, and a generic message otherwise. */
-function messageFor(error: unknown): string {
-  if (error instanceof ApiClientError) {
-    return error.message;
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setGame((g) => ({ ...g, energy: Math.min(MAX_ENERGY, g.energy + 1) }));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function tap() {
+    setPressed(true);
+    setGame((g) => (g.energy > 0 ? { score: g.score + 1, energy: g.energy - 1 } : g));
   }
-  return GENERIC_ERROR;
+
+  return (
+    <main className="screen" style={{ userSelect: "none", textAlign: "center" }}>
+      <p className="muted">Welcome, {name}</p>
+      <h1 style={{ fontSize: 48, margin: 8 }}>{game.score.toLocaleString()}</h1>
+
+      <button
+        type="button"
+        aria-label="Tap the coin"
+        onPointerDown={tap}
+        onPointerUp={() => setPressed(false)}
+        onPointerLeave={() => setPressed(false)}
+        onPointerCancel={() => setPressed(false)}
+        style={{
+          width: 240,
+          height: 240,
+          margin: "24px auto",
+          borderRadius: "50%",
+          border: "12px solid #d99a16",
+          background: "#ffc93c",
+          fontSize: 110,
+          touchAction: "none",
+          transform: pressed ? "scale(0.94)" : "scale(1)",
+          transition: "transform 0.08s",
+        }}
+      >
+        🌱
+      </button>
+
+      <p>⚡ {game.energy} / {MAX_ENERGY}</p>
+      <progress value={game.energy} max={MAX_ENERGY} style={{ width: "80%", height: 16 }} />
+    </main>
+  );
 }
 
 export function App() {
   const [state, setState] = useState<AppState>({ status: "loading" });
 
   useEffect(() => {
-    const webApp = getWebApp();
+    const webApp = window.Telegram?.WebApp;
     if (webApp === undefined || webApp.initData === "") {
       setState({ status: "outside-telegram" });
       return;
@@ -67,17 +92,17 @@ export function App() {
     api
       .createSession({ initData: webApp.initData })
       .then((session) => {
-        if (cancelled) {
-          return;
-        }
+        if (cancelled) return;
         setSessionToken(session.token);
         setState({ status: "ready", user: session.user });
       })
       .catch((error: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        setState({ status: "error", message: messageFor(error) });
+        if (cancelled) return;
+        const message =
+          error instanceof ApiClientError
+            ? error.message
+            : "Something went wrong. Please close and reopen the app.";
+        setState({ status: "error", message });
       });
 
     return () => {
@@ -85,40 +110,15 @@ export function App() {
     };
   }, []);
 
-  if (state.status === "loading") {
-    return (
-      <main className="screen">
-        <p className="muted">Connecting…</p>
-      </main>
-    );
-  }
-
-  if (state.status === "outside-telegram") {
-    return (
-      <main className="screen">
-        <h1>Open in Telegram</h1>
-        <p className="muted">This app runs inside Telegram. Open it from your bot to continue.</p>
-      </main>
-    );
-  }
-
-  if (state.status === "error") {
-    return (
-      <main className="screen">
-        <h1>Unable to sign in</h1>
-        <p className="muted" role="alert">
-          {state.message}
-        </p>
-      </main>
-    );
+  if (state.status === "ready") {
+    return <CoinGame name={state.user.firstName} />;
   }
 
   return (
     <main className="screen">
-      <h1>Welcome, {state.user.firstName}</h1>
-      {state.user.username !== undefined ? (
-        <p className="muted">@{state.user.username}</p>
-      ) : null}
+      {state.status === "loading" && <p className="muted">Connecting…</p>}
+      {state.status === "outside-telegram" && <h1>Open in Telegram</h1>}
+      {state.status === "error" && <p role="alert">{state.message}</p>}
     </main>
   );
 }
