@@ -40,7 +40,7 @@ nav i{display:block;font-style:normal;font-size:22px}
 nav .on{color:#ffc94d;font-weight:800}
 `;
 
-const TABS = [["Play", "🎮"], ["Leaderboard", "🏆"], ["Rewards", "🎁"], ["Profile", "👤"]];
+const TABS: [string, string][] = [["Play", "🎮"], ["Leaderboard", "🏆"], ["Rewards", "🎁"], ["Profile", "👤"]];
 
 export function App() {
   const [tab, setTab] = useState("Play");
@@ -59,7 +59,7 @@ export function App() {
         Authorization: `tma ${tg()?.initData ?? ""}`,
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : null,
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error ?? "Request failed");
