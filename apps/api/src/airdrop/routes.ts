@@ -10,7 +10,7 @@ function telegramUser(header: string | undefined, token: string) {
   const hash = Buffer.from(params.get("hash") ?? "", "hex");
   params.delete("hash");
   const data = [...params].map(([k, v]) => `${k}=${v}`).sort().join("\n");
-  const key = createHmac("sha256", "WebAppData").update(token).digest();
+  const key = createHmac("sha256", "WebAppData").update(token.trim()).digest();
   const expected = createHmac("sha256", key).update(data).digest();
   if (hash.length !== expected.length || !timingSafeEqual(hash, expected)) return null;
   if (Date.now() / 1000 - Number(params.get("auth_date")) > 86400) return null;
@@ -27,7 +27,8 @@ export function registerAirdropRoutes(app: FastifyInstance, bot: Bot, token: str
   const auth = async (req: FastifyRequest, reply: FastifyReply) => {
     const user = telegramUser(req.headers.authorization, token);
     if (!user) {
-      await reply.code(401).send({ error: "Open this inside Telegram" });
+      const me = await bot.api.getMe();
+      await reply.code(401).send({ error: `Sign-in rejected. Server bot: @${me.username}` });
       return null;
     }
     await ensureSchema();
