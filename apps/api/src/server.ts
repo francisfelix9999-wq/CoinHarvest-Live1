@@ -32,6 +32,7 @@ import { extractBearerToken } from "./security/index.js";
 const VERSION = "0.1.0";
 const BODY_LIMIT_BYTES = 16 * 1024;
 const RATE_LIMIT_EXEMPT_PATHS: ReadonlySet<string> = new Set(["/health"]);
+const WEBHOOK_URL = "https://coinharvest-live1-1.onrender.com/v1/telegram/webhook";
 
 export interface ServerDependencies {
   readonly config: AppConfig;
@@ -120,49 +121,27 @@ async function main(): Promise<void> {
   const app = await buildServer({ config, logger, db, sessions });
 
   const { BOT_TOKEN, CHANNEL_USERNAME, TELEGRAM_WEBHOOK_SECRET } = process.env;
+  let airdropBot: ReturnType<typeof createAirdropBot> | undefined;
+
   if (BOT_TOKEN && CHANNEL_USERNAME && TELEGRAM_WEBHOOK_SECRET) {
-    const airdropBot = createAirdropBot(BOT_TOKEN, CHANNEL_USERNAME, db);
-    await airdropBot.init();
-
-    app.post("/v1/telegram/webhook", { config: { rateLimit: false } }, async (req, reply) => {
-      if (req.headers["x-telegram-bot-api-secret-token"] !== TELEGRAM_WEBHOOK_SECRET) {
-        return reply.code(401).send();
-      }
-      try {
-        await airdropBot.handleUpdate(req.body as Parameters<typeof airdropBot.handleUpdate>[0]);
-      } catch (err) {
-        req.log.error(err);
-      }
-      return { ok: true };
-    });
-    logger.info("airdrop bot enabled");
-  }
-
-  let shuttingDown = false;
-  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-    if (shuttingDown) {
-      return;
-    }
-    shuttingDown = true;
-    logger.info({ signal }, "shutting down");
+    const bot = createAirdropBot(BOT_TOKEN, CHANNEL_USERNAME, db);
     try {
-      await app.close();
-    } finally {
-      closeDatabase(db);
+      await bot.init();
+      airdropBot = bot;
+
+      app.post("/v1/telegram/webhook", { config: { rateLimit: false } }, async (req, reply) => {
+        if (req.headers["x-telegram-bot-api-secret-token"] !== TELEGRAM_WEBHOOK_SECRET) {
+          return reply.code(401).send();
+        }
+        try {
+          await bot.handleUpdate(req.body as Parameters<typeof bot.handleUpdate>[0]);
+        } catch (err) {
+          req.log.error(err);
+        }
+        return { ok: true };
+      });
+      logger.info("airdrop bot enabled");
+    } catch {
+      logger.error("airdrop bot failed to start: check BOT_TOKEN");
     }
-  };
-
-  process.once("SIGINT", () => void shutdown("SIGINT"));
-  process.once("SIGTERM", () => void shutdown("SIGTERM"));
-
-  await app.listen({ host: config.host, port: config.port });
-  logger.info({ host: config.host, port: config.port, env: config.env }, "api listening");
-}
-
-main().catch((error: unknown) => {
-  // Config errors list field names only. Other errors are reported without stack details
-  // in production; the structured logger has already captured them when it was available.
-  const message = error instanceof Error ? error.message : "unknown startup error";
-  process.stderr.write(`Failed to start API: ${message}\n`);
-  process.exitCode = 1;
-});
+  } el
