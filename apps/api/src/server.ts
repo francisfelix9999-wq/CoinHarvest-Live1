@@ -4,6 +4,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import { createAirdropBot } from "./airdrop/bot.js";
+import { registerAirdropRoutes } from "./airdrop/routes.js";
 import { createSessionService, type SessionService } from "./auth/sessionService.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { closeDatabase, initDatabase, type AppDatabase } from "./db/index.js";
@@ -66,7 +67,8 @@ async function main(): Promise<void> {
 
   const { BOT_TOKEN: token, CHANNEL_USERNAME: channel, TELEGRAM_WEBHOOK_SECRET: secret } = process.env;
   const bot = token && channel && secret ? createAirdropBot(token, channel, db) : undefined;
-  if (bot) {
+  if (bot && token) {
+    registerAirdropRoutes(app, bot, token);
     app.post(HOOK, { config: { rateLimit: false } }, async (req, reply) => {
       if (req.headers["x-telegram-bot-api-secret-token"] !== secret) return reply.code(401).send();
       try {
