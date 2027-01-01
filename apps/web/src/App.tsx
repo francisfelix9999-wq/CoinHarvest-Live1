@@ -4,25 +4,46 @@ const API = "https://coinharvest-live1-1.onrender.com/v1/airdrop";
 const tg = () => (window as any).Telegram?.WebApp;
 
 const CSS = `
-body{margin:0;background:radial-gradient(circle at top,#14213d,#05070d 70%) fixed;color:#f5f1e6;font-family:system-ui,sans-serif}
-.app{max-width:440px;margin:0 auto;padding:16px 16px 100px;text-align:center}
-.card{background:rgba(255,255,255,.06);border:1px solid rgba(255,200,80,.22);border-radius:16px;padding:12px;margin:10px 0;backdrop-filter:blur(12px)}
-.row{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left}
-button{background:linear-gradient(#ffd66b,#d99a1c);color:#1a1200;border:0;border-radius:12px;padding:9px 12px;font-weight:700}
-button:disabled{opacity:.4}
-button:active{transform:scale(.95)}
-.coin{width:210px;height:210px;border-radius:50%;font-size:64px;margin:14px;box-shadow:0 0 50px #e9a91f;touch-action:manipulation}
-.coin.fever{box-shadow:0 0 90px #ff7a18}
-.bar{height:10px;background:#1b2438;border-radius:9px;overflow:hidden;margin:8px 0}
-.bar i{display:block;height:100%;background:#ffc94d}
-nav{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:6px;justify-content:center;background:rgba(10,14,26,.92);border-radius:18px;padding:8px}
-nav button{flex:1;background:none;color:#aaa}
-nav button.on{background:#ffc94d;color:#1a1200}
-.tag{font-size:11px;border:1px solid #ffc94d;color:#ffc94d;border-radius:6px;padding:1px 5px;margin-right:6px}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0f1a;color:#f6f1e3;font-family:system-ui,sans-serif}
+.app{max-width:520px;margin:0 auto;padding:0 14px 96px}
+header{display:flex;align-items:center;gap:8px;padding:12px 0;font-weight:800;font-size:19px}
+header b{margin-left:auto}
+.pill{background:#1a2133;border-radius:99px;padding:6px 12px;font-size:14px}
+h2{font-size:28px;margin:14px 0}
+h3{margin:20px 0 10px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:active{transform:scale(.96)}
+button:disabled{opacity:.45}
+.card{background:rgba(255,255,255,.05);border:1px solid rgba(255,200,90,.18);border-radius:20px;padding:16px;margin:12px 0}
+.hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#a86b00,#f2b632);color:#1c1200;border-radius:22px;padding:20px}
+.hero h1{margin:0 0 4px;font-size:30px}
+.hero span{position:absolute;right:16px;top:22px;font-size:76px}
+.gold{background:linear-gradient(#ffd66b,#dc9d1c);color:#1c1200;border-radius:99px;padding:10px 20px;font-weight:800}
+.hero .gold{background:#fff;margin-top:14px}
+.grid{display:grid;gap:10px}
+.two{grid-template-columns:1fr 1fr}
+.three{grid-template-columns:repeat(3,1fr)}
+.game{border-radius:18px;padding:14px 10px;text-align:left;color:#14100a;min-height:120px}
+.game i{display:block;font-style:normal;font-size:38px;text-align:right}
+.tile{background:#1a2133;border-radius:16px;padding:14px;text-align:left}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid #ffffff12}
+.me{color:#ffc94d;font-weight:800}
+.tag{font-size:11px;color:#ffc94d;border:1px solid #ffc94d;border-radius:6px;padding:1px 5px;margin-right:6px}
+.center{text-align:center}
+.coin{width:220px;height:220px;border-radius:50%;font-size:80px;margin:16px;background:radial-gradient(#ffe08a,#c98a10);box-shadow:0 0 55px #e9a91f;touch-action:manipulation}
+.bar{height:10px;background:#1a2133;border-radius:9px;overflow:hidden;margin:8px 0}
+.bar s{display:block;height:100%;background:#ffc94d}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#121827f2;padding:8px 0 calc(8px + env(safe-area-inset-bottom));font-size:12px;color:#8d96ab}
+nav button{font-size:12px}
+nav i{display:block;font-style:normal;font-size:22px}
+nav .on{color:#ffc94d;font-weight:800}
 `;
 
+const TABS = [["Play", "🎮"], ["Leaderboard", "🏆"], ["Rewards", "🎁"], ["Profile", "👤"]];
+
 export function App() {
-  const [tab, setTab] = useState("Tap");
+  const [tab, setTab] = useState("Play");
   const [data, setData] = useState<any>(null);
   const [board, setBoard] = useState<any>(null);
   const [msg, setMsg] = useState("");
@@ -96,22 +117,27 @@ export function App() {
 
   useEffect(() => {
     setMsg("");
-    if (tab === "Top") call("/leaderboard", undefined, "GET").then(setBoard).catch((e) => setMsg(e.message));
-    else if (tg()?.initData) load();
+    if (!tg()?.initData) return;
+    load();
+    if (tab === "Leaderboard" || tab === "Profile") {
+      call("/leaderboard", undefined, "GET").then(setBoard).catch((e) => setMsg(e.message));
+    }
   }, [tab, call, load]);
 
   if (!data) {
     return (
-      <div className="app">
+      <div className="app center">
         <style>{CSS}</style>
-        <p>{msg || "Loading… (first load can take a minute)"}</p>
+        <p>{msg || "Loading… open this inside Telegram"}</p>
       </div>
     );
   }
 
   const u = data.user;
+  const name = tg()?.initDataUnsafe?.user?.first_name ?? "Player";
   const link = `https://t.me/${data.botUsername}?start=${data.userId}`;
-  const pitch = `Join me on CoinHarvest and earn points! ${link}`;
+  const spinReady = !u.last_spin_at || Date.now() - Date.parse(u.last_spin_at) >= 86400000;
+  const sponsor = data.tasks.find((t: any) => t.kind === "sponsor" && !t.done);
   const buzz = () => tg()?.HapticFeedback?.impactOccurred("light");
 
   const tap = () => {
@@ -142,71 +168,80 @@ export function App() {
     else tg()?.openLink(t.url);
   };
 
+  const share = () =>
+    tg()?.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Join me on CoinHarvest!")}`);
+
   const taskList = (kind: string, title: string) => {
     const list = data.tasks.filter((t: any) => t.kind === kind);
     return (
-      <>
-        <h3>{title}</h3>
-        {!list.length && <div className="card">Nothing here yet</div>}
+      <div className="card">
+        <b>{title}</b>
+        {!list.length && <div className="row">Coming soon</div>}
         {list.map((t: any) => (
-          <div className="card row" key={t.id}>
-            <div>
+          <div className="row" key={t.id}>
+            <span>
               {kind === "sponsor" && <span className="tag">Sponsored</span>}
               {t.partner && <span className="tag">{t.partner}</span>}
-              {t.title}
-              <div>+{t.reward}</div>
-            </div>
-            <div>
-              {t.url && !t.done && <button onClick={() => open(t)}>Open</button>}{" "}
+              {t.title}<br /><small className="me">+{t.reward}</small>
+            </span>
+            <span style={{ whiteSpace: "nowrap" }}>
+              {t.url && !t.done && <button onClick={() => open(t)}>Open</button>}
               <button
+                className="gold"
                 disabled={t.done || (kind === "referral" && u.referrals < t.referrals_needed)}
                 onClick={() => act(`/tasks/${t.id}/claim`)}
               >
                 {t.done ? "✓" : "Claim"}
               </button>
-            </div>
+            </span>
           </div>
         ))}
-      </>
+      </div>
     );
   };
-
-  const spinReady = !u.last_spin_at || Date.now() - Date.parse(u.last_spin_at) >= 86400000;
-  const ad = data.tasks.find((t: any) => t.kind === "sponsor" && !t.done);
 
   return (
     <div className="app">
       <style>{CSS}</style>
-      <h1>🪙 {u.points}</h1>
+      <header>
+        🌾 CoinHarvest
+        <b className="pill">🔥 {u.streak}</b>
+        <span className="pill">🪙 {u.points.toLocaleString()}</span>
+      </header>
       {msg && <div className="card">{msg}</div>}
 
-      {tab === "Tap" && (
+      {tab === "Play" && (
         <>
-          <button className={combo >= 80 ? "coin fever" : "coin"} onClick={tap}>🌾</button>
-          <div>{combo >= 80 ? "🔥 TAP FEVER!" : "Combo"}</div>
-          <div className="bar"><i style={{ width: `${combo}%` }} /></div>
-          <div>⚡ {u.energy} / {u.energy_level * 500}</div>
-          <div className="card row">
-            <button disabled={u.multitap_level >= 10 || u.points < 500 * u.multitap_level} onClick={() => act("/upgrade", { type: "multitap" })}>
-              Multitap Lv{u.multitap_level}<br />{500 * u.multitap_level}
-            </button>
-            <button disabled={u.energy_level >= 10 || u.points < 500 * u.energy_level} onClick={() => act("/upgrade", { type: "energy" })}>
-              Energy Lv{u.energy_level}<br />{500 * u.energy_level}
+          <div className="hero">
+            <span>🏆</span>
+            <h1>Daily Harvest</h1>
+            <div>Day {u.streak} of 7</div>
+            <button className="gold" disabled={u.checked_in} onClick={() => act("/checkin")}>
+              {u.checked_in ? "✓ Checked in" : "Check in"}
             </button>
           </div>
-          <div className="card row">
-            <button disabled={u.checked_in} onClick={() => act("/checkin")}>
-              {u.checked_in ? `Day ${u.streak}/7 ✓` : "Daily check-in"}
+          <div className="card grid three center">
+            <button onClick={share}>📨 Invite</button>
+            <button onClick={() => setTab("Rewards")}>📢 Telegram</button>
+            <button onClick={() => setTab("Rewards")}>✅ Tasks</button>
+          </div>
+          <h3>Quick play</h3>
+          <div className="grid three">
+            <button className="game" style={{ background: "#ffe3a3" }} onClick={() => setTab("Tap")}>
+              <b>Tap Fever</b><i>🪙</i>
             </button>
-            <button disabled={!spinReady} onClick={() => act("/spin")}>
-              {spinReady ? "🎡 Lucky spin" : "Spin used"}
+            <button className="game" style={{ background: "#c9f2dc" }} disabled={!spinReady} onClick={() => act("/spin")}>
+              <b>{spinReady ? "Lucky Spin" : "Spin used"}</b><i>🎡</i>
+            </button>
+            <button className="game" style={{ background: "#e3d9ff" }} onClick={() => setTab("Tap")}>
+              <b>Upgrades</b><i>⚡</i>
             </button>
           </div>
-          {ad && !hideAd && (
+          {sponsor && !hideAd && (
             <div className="card row">
-              <span><span className="tag">Sponsored</span>{ad.title}</span>
+              <span><span className="tag">Sponsored</span>{sponsor.title}</span>
               <span>
-                <button onClick={() => setTab("Tasks")}>View</button>{" "}
+                <button onClick={() => setTab("Rewards")}>View</button>
                 <button onClick={() => setHideAd(true)}>✕</button>
               </span>
             </div>
@@ -214,46 +249,82 @@ export function App() {
         </>
       )}
 
-      {tab === "Tasks" && (
+      {tab === "Tap" && (
+        <div className="center">
+          <button className="coin" onClick={tap}>🌾</button>
+          <div>{combo >= 80 ? "🔥 TAP FEVER!" : "Combo"}</div>
+          <div className="bar"><s style={{ width: `${combo}%` }} /></div>
+          <div>⚡ {u.energy} / {u.energy_level * 500}</div>
+          <h3>Upgrades</h3>
+          <div className="grid two">
+            <button className="tile" disabled={u.multitap_level >= 10 || u.points < 500 * u.multitap_level} onClick={() => act("/upgrade", { type: "multitap" })}>
+              👆 Multitap Lv{u.multitap_level}<br />🪙 {500 * u.multitap_level}
+            </button>
+            <button className="tile" disabled={u.energy_level >= 10 || u.points < 500 * u.energy_level} onClick={() => act("/upgrade", { type: "energy" })}>
+              🔋 Energy Lv{u.energy_level}<br />🪙 {500 * u.energy_level}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === "Leaderboard" && (
         <>
+          <h2>Leaderboard</h2>
+          <div className="card">
+            <b>🏆 All-time leaders</b>
+            {board?.top.map((p: any, i: number) => (
+              <div className={p.me ? "row me" : "row"} key={i}>
+                <span>#{i + 1} {p.name}{p.me ? " (you)" : ""}</span>
+                <span>🪙 {p.points.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {tab === "Rewards" && (
+        <>
+          <h2>Rewards</h2>
+          <div className="card center">
+            <div style={{ fontSize: 56 }}>🪙</div>
+            <h2>{u.points.toLocaleString()} pts</h2>
+            <button className="gold" onClick={() => setTab("Tap")}>Play now →</button>
+          </div>
           {taskList("channel", "Telegram")}
           {taskList("social", "Social")}
           {taskList("referral", "Referrals")}
           {taskList("sponsor", "Partners")}
-        </>
-      )}
-
-      {tab === "Friends" && (
-        <>
           <div className="card">
-            <h2>🌾 CoinHarvest</h2>
-            <p>Tap, spin and climb the leaderboard.</p>
-            <p>Friends invited: {u.referrals} (+50 each)</p>
+            <b>Invite friends · +50 pts each</b>
+            <p>{u.referrals} joined</p>
+            <button className="gold" onClick={share}>Share</button>
+            <button onClick={() => navigator.clipboard.writeText(link).then(() => setMsg("Link copied"), () => setMsg(link))}>
+              Copy link
+            </button>
           </div>
-          <button onClick={() => tg()?.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("Join me on CoinHarvest!")}`)}>
-            Share on Telegram
-          </button>{" "}
-          <button onClick={() => navigator.clipboard.writeText(pitch).then(() => setMsg("Invite copied"), () => setMsg(pitch))}>
-            Copy invite
-          </button>
         </>
       )}
 
-      {tab === "Top" && board && (
+      {tab === "Profile" && (
         <>
-          <h3>🏆 Your rank: #{board.rank}</h3>
-          {board.top.map((p: any, i: number) => (
-            <div className="card row" key={i}>
-              <span>{i + 1}. {p.name}{p.me ? " (you)" : ""}</span>
-              <b>{p.points}</b>
+          <h2>Profile</h2>
+          <div className="card center">
+            <div style={{ fontSize: 60 }}>🧑‍🌾</div>
+            <h3>{name}</h3>
+            <div className="grid three">
+              <div><h3>#{board?.rank ?? "–"}</h3>Rank</div>
+              <div><h3>{u.streak}</h3>Day streak</div>
+              <div><h3>{u.referrals}</h3>Friends</div>
             </div>
-          ))}
+          </div>
         </>
       )}
 
       <nav>
-        {["Tap", "Tasks", "Friends", "Top"].map((t) => (
-          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>
+        {TABS.map(([t, icon]) => (
+          <button key={t} className={tab === t || (tab === "Tap" && t === "Play") ? "on" : ""} onClick={() => setTab(t)}>
+            <i>{icon}</i>{t}
+          </button>
         ))}
       </nav>
     </div>
