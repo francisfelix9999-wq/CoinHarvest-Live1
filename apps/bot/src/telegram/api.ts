@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import type { BotConfig } from "../config.js";
 
 /**
@@ -6,19 +5,22 @@ import type { BotConfig } from "../config.js";
  *
  * Every request goes to https://api.telegram.org/bot<token>/<method>.
  * The token is part of the URL, so this module never logs URLs, request
- * bodies, or response bodies on failure; errors carry the method name and
- * HTTP status only. Timeouts prevent a stalled Telegram call from holding a
- * webhook response open, which Telegram would otherwise retry.
+ * bodies, or response bodies. Errors carry the method name, HTTP status, and
+ * Telegram's description only.
+ *
+ * Timeouts: normal calls abort after 10 seconds. getUpdates long-polls, so its
+ * timeout is derived from the requested poll duration plus a safety margin.
+ * A caller-supplied AbortSignal cancels any in-flight call.
  */
 
 const TELEGRAM_API_ORIGIN = "https://api.telegram.org";
 const DEFAULT_TIMEOUT_MS = 10_000;
+const LONG_POLL_MARGIN_MS = 10_000;
+const MAX_POLL_TIMEOUT_SECONDS = 50;
 
 type TelegramApiConfig = Pick<BotConfig, "telegramBotToken">;
 
 export interface TelegramApiOptions {
-  /** Per-request timeout in milliseconds. Defaults to 10 seconds. */
-  readonly timeoutMs?: number;
   /** Fetch implementation. Defaults to the global fetch. Useful for tests. */
   readonly fetchImpl?: typeof fetch;
 }
@@ -28,7 +30,9 @@ export class TelegramApiError extends Error {
   readonly statusCode: number | null;
 
   constructor(method: string, statusCode: number | null, description: string) {
-    super(`Telegram ${method} failed${statusCode !== null ? ` with HTTP ${statusCode}` : ""}: ${description}`);
+    super(
+      `Telegram ${method} failed${statusCode !== null ? ` with HTTP ${statusCode}` : ""}: ${description}`,
+    );
     this.name = "TelegramApiError";
     this.method = method;
     this.statusCode = statusCode;
@@ -42,81 +46,160 @@ export interface SetWebhookParams {
   readonly dropPendingUpdates?: boolean;
 }
 
+export interface GetUpdatesParams {
+  /** Identifier of the first update to return. Pass last update_id + 1 to acknowledge earlier ones. */
+  readonly offset: number;
+  /** Long-poll duration in seconds, from 0 to 50. */
+  readonly timeoutSeconds: number;
+  readonly allowedUpdates?: readonly string[];
+  /** Cancels the in-flight request, for example during shutdown. */
+  readonly signal?: AbortSignal;
+}
+
 export interface TelegramApi {
   sendMessage(chatId: number, text: string): Promise<void>;
   setWebhook(params: SetWebhookParams): Promise<void>;
   deleteWebhook(dropPendingUpdates?: boolean): Promise<void>;
+  /** Returns raw Update objects. Callers must validate each update before use. */
+  getUpdates(params: GetUpdatesParams): Promise<unknown[]>;
 }
 
 interface TelegramEnvelope {
   readonly ok: boolean;
   readonly description?: string;
+  readonly result?: unknown;
 }
 
-/** Telegram returns { ok: true } on success. Anything else is treated as a failure. */
+/** Telegram returns { ok: boolean } on every call. Anything else is a protocol failure. */
 function isEnvelope(value: unknown): value is TelegramEnvelope {
-  return typeof value === "object" && value !== null && typeof (value as { ok?: unknown }).ok === "boolean";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { ok?: unknown }).ok === "boolean"
+  );
 }
 
 export function createTelegramApi(
   config: TelegramApiConfig,
   options: TelegramApiOptions = {},
 ): TelegramApi {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseUrl = `${TELEGRAM_API_ORIGIN}/bot${config.telegramBotToken}`;
 
-  async function call(method: string, payload: Record<string, unknown>): Promise<void> {
+  /**
+   * Performs one Bot API call and returns the envelope's result field.
+   * Aborts after timeoutMs, or earlier if the external signal fires.
+   */
+  async function call(
+    method: string,
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+    externalSignal?: AbortSignal,
+  ): Promise<unknown> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    let response: Response;
+    const onExternalAbort = (): void => controller.abort();
+    if (externalSignal !== undefined) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
+
     try {
-      response = await fetchImpl(`${baseUrl}/${method}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-    } catch {
-      // Network errors and aborts are reported without the underlying message, which can contain the URL.
-      throw new TelegramApiError(method, null, "request did not complete");
+      let response: Response;
+      try {
+        response = await fetchImpl(`${baseUrl}/${method}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+      } catch {
+        // Network errors and aborts are reported without the underlying message, which can contain the URL.
+        throw new TelegramApiError(method, null, "request did not complete");
+      }
+
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        throw new TelegramApiError(method, response.status, "response was not JSON");
+      }
+
+      if (!isEnvelope(body)) {
+        throw new TelegramApiError(method, response.status, "unexpected response shape");
+      }
+
+      if (!response.ok || !body.ok) {
+        throw new TelegramApiError(
+          method,
+          response.status,
+          body.description ?? "unknown error",
+        );
+      }
+
+      return body.result;
     } finally {
       clearTimeout(timer);
-    }
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      throw new TelegramApiError(method, response.status, "response was not JSON");
-    }
-
-    if (!isEnvelope(body)) {
-      throw new TelegramApiError(method, response.status, "unexpected response shape");
-    }
-
-    if (!response.ok || !body.ok) {
-      throw new TelegramApiError(method, response.status, body.description ?? "unknown error");
+      externalSignal?.removeEventListener("abort", onExternalAbort);
     }
   }
 
   return {
-    sendMessage(chatId, text) {
-      return call("sendMessage", { chat_id: chatId, text });
+    async sendMessage(chatId, text) {
+      await call("sendMessage", { chat_id: chatId, text }, DEFAULT_TIMEOUT_MS);
     },
 
-    setWebhook({ url, secretToken, allowedUpdates, dropPendingUpdates }) {
-      return call("setWebhook", {
-        url,
-        secret_token: secretToken,
-        ...(allowedUpdates !== undefined ? { allowed_updates: allowedUpdates } : {}),
-        ...(dropPendingUpdates !== undefined ? { drop_pending_updates: dropPendingUpdates } : {}),
-      });
+    async setWebhook({ url, secretToken, allowedUpdates, dropPendingUpdates }) {
+      await call(
+        "setWebhook",
+        {
+          url,
+          secret_token: secretToken,
+          ...(allowedUpdates !== undefined ? { allowed_updates: [...allowedUpdates] } : {}),
+          ...(dropPendingUpdates !== undefined ? { drop_pending_updates: dropPendingUpdates } : {}),
+        },
+        DEFAULT_TIMEOUT_MS,
+      );
     },
 
-    deleteWebhook(dropPendingUpdates = false) {
-      return call("deleteWebhook", { drop_pending_updates: dropPendingUpdates });
+    async deleteWebhook(dropPendingUpdates = false) {
+      await call(
+        "deleteWebhook",
+        { drop_pending_updates: dropPendingUpdates },
+        DEFAULT_TIMEOUT_MS,
+      );
+    },
+
+    async getUpdates({ offset, timeoutSeconds, allowedUpdates, signal }) {
+      if (
+        !Number.isInteger(offset) ||
+        offset < 0 ||
+        !Number.isInteger(timeoutSeconds) ||
+        timeoutSeconds < 0 ||
+        timeoutSeconds > MAX_POLL_TIMEOUT_SECONDS
+      ) {
+        throw new RangeError("getUpdates received an invalid offset or timeoutSeconds");
+      }
+
+      const result = await call(
+        "getUpdates",
+        {
+          offset,
+          timeout: timeoutSeconds,
+          ...(allowedUpdates !== undefined ? { allowed_updates: [...allowedUpdates] } : {}),
+        },
+        timeoutSeconds * 1000 + LONG_POLL_MARGIN_MS,
+        signal,
+      );
+
+      if (!Array.isArray(result)) {
+        throw new TelegramApiError("getUpdates", null, "result was not an array");
+      }
+      return result;
     },
   };
 }
