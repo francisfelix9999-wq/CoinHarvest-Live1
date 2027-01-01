@@ -128,7 +128,7 @@ export function App() {
     return (
       <div className="app center">
         <style>{CSS}</style>
-        <p>{msg || "Loading… open this inside Telegram"}</p>
+        <p>{msg || "Loading…"} | Data: {tg()?.initData ? "YES" : "NO"} | Platform: {tg()?.platform ?? "none"}</p>
       </div>
     );
   }
