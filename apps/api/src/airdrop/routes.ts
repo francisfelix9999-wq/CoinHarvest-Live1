@@ -4,7 +4,7 @@ import type { Bot } from "grammy";
 import { claimTask, ensureSchema, pool } from "./store.js";
 
 // Checks that the request really comes from Telegram.
-function telegramUserId(header: string | undefined, token: string): number | null {
+function telegramUser(header: string | undefined, token: string) {
   if (!header?.startsWith("tma ")) return null;
   const params = new URLSearchParams(header.slice(4));
   const hash = Buffer.from(params.get("hash") ?? "", "hex");
@@ -15,23 +15,51 @@ function telegramUserId(header: string | undefined, token: string): number | nul
   if (hash.length !== expected.length || !timingSafeEqual(hash, expected)) return null;
   if (Date.now() / 1000 - Number(params.get("auth_date")) > 86400) return null;
   try {
-    return (JSON.parse(params.get("user") ?? "") as { id: number }).id;
+    return JSON.parse(params.get("user") ?? "") as { id: number; first_name?: string };
   } catch {
     return null;
   }
 }
 
+let nameColumn: Promise<unknown> | undefined;
+
 export function registerAirdropRoutes(app: FastifyInstance, bot: Bot, token: string) {
   const auth = async (req: FastifyRequest, reply: FastifyReply) => {
-    const id = telegramUserId(req.headers.authorization, token);
-    if (!id) {
+    const user = telegramUser(req.headers.authorization, token);
+    if (!user) {
       await reply.code(401).send({ error: "Open this inside Telegram" });
       return null;
     }
     await ensureSchema();
-    await pool.query("INSERT INTO airdrop_users (id) VALUES ($1) ON CONFLICT DO NOTHING", [id]);
-    return id;
+    nameColumn ??= pool.query("ALTER TABLE airdrop_users ADD COLUMN IF NOT EXISTS name TEXT")
+      .catch((err) => {
+        nameColumn = undefined;
+        throw err;
+      });
+    await nameColumn;
+    await pool.query(
+      `INSERT INTO airdrop_users (id, name) VALUES ($1, $2)
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`,
+      [user.id, (user.first_name ?? "Player").slice(0, 32)],
+    );
+    return user.id;
   };
+
+  app.get("/v1/airdrop/leaderboard", async (req, reply) => {
+    const id = await auth(req, reply);
+    if (!id) return reply;
+    const top = (await pool.query(
+      `SELECT COALESCE(name, 'Player') AS name, points, id = $1 AS me
+       FROM airdrop_users ORDER BY points DESC, id LIMIT 20`,
+      [id],
+    )).rows;
+    const rank = (await pool.query(
+      `SELECT count(*)::int + 1 AS rank FROM airdrop_users
+       WHERE points > (SELECT points FROM airdrop_users WHERE id = $1)`,
+      [id],
+    )).rows[0].rank;
+    return { top, rank };
+  });
 
   app.get("/v1/airdrop/me", async (req, reply) => {
     const id = await auth(req, reply);
