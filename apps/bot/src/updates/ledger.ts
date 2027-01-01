@@ -1,10 +1,13 @@
-import type { AppDatabase } from "../../../api/src/db/client.js";
 import { z } from "zod";
 
 /**
  * Webhook idempotency ledger for apps/bot.
  *
  * Uses the processed_updates table created by apps/api migration 0001_init.sql.
+ * The schema is shared by convention, not by import: this module declares the
+ * minimal database shape it needs, so apps/bot never imports from apps/api.
+ * Any better-sqlite3 Database from apps/api can be passed in directly.
+ *
  * Lifecycle for each update_id:
  *   1. claim:    INSERT as 'processing'. A duplicate key means another attempt owns it.
  *   2. complete: status becomes 'done'. Later duplicates are acknowledged and skipped.
@@ -20,18 +23,28 @@ const STALE_PROCESSING_SECONDS = 300;
 
 export type ClaimResult = "claimed" | "duplicate";
 
+/** The subset of a prepared statement the ledger uses. */
+export interface LedgerStatement {
+  run(...params: unknown[]): { readonly changes: number | bigint };
+}
+
+/** The subset of a database connection the ledger uses. */
+export interface LedgerDatabase {
+  prepare(source: string): LedgerStatement;
+}
+
 const UpdateIdSchema = z.number().int().nonnegative();
 
 export interface UpdateLedger {
   /** Returns "claimed" if this attempt should run the handler, otherwise "duplicate". */
   claim(updateId: number, nowSeconds?: number): ClaimResult;
-  complete(updateId: number, nowSeconds?: number): void;
+  complete(updateId: number): void;
   fail(updateId: number): void;
   /** Deletes ledger rows received before the cutoff. Returns the number of rows removed. */
   prune(retentionSeconds: number, nowSeconds?: number): number;
 }
 
-export function createUpdateLedger(db: AppDatabase): UpdateLedger {
+export function createUpdateLedger(db: LedgerDatabase): UpdateLedger {
   const insertClaim = db.prepare(`
     INSERT INTO processed_updates (update_id, status, received_at)
     VALUES (?, 'processing', ?)
@@ -62,7 +75,7 @@ export function createUpdateLedger(db: AppDatabase): UpdateLedger {
       const id = UpdateIdSchema.parse(updateId);
       const staleBefore = nowSeconds - STALE_PROCESSING_SECONDS;
       const result = insertClaim.run(id, nowSeconds, staleBefore);
-      return result.changes === 1 ? "claimed" : "duplicate";
+      return Number(result.changes) === 1 ? "claimed" : "duplicate";
     },
 
     complete(updateId) {
@@ -75,7 +88,7 @@ export function createUpdateLedger(db: AppDatabase): UpdateLedger {
 
     prune(retentionSeconds, nowSeconds = Math.floor(Date.now() / 1000)) {
       const cutoff = nowSeconds - retentionSeconds;
-      return pruneOld.run(cutoff).changes;
+      return Number(pruneOld.run(cutoff).changes);
     },
   };
 }
