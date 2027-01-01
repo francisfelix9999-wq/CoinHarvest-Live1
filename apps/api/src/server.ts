@@ -3,6 +3,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRequ
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
+import { createAirdropBot } from "./airdrop/bot.js";
 import { createSessionService, type SessionService } from "./auth/sessionService.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { closeDatabase, initDatabase, type AppDatabase } from "./db/index.js";
@@ -117,6 +118,25 @@ async function main(): Promise<void> {
 
   const sessions = createSessionService(db, config);
   const app = await buildServer({ config, logger, db, sessions });
+
+  const { BOT_TOKEN, CHANNEL_USERNAME, TELEGRAM_WEBHOOK_SECRET } = process.env;
+  if (BOT_TOKEN && CHANNEL_USERNAME && TELEGRAM_WEBHOOK_SECRET) {
+    const airdropBot = createAirdropBot(BOT_TOKEN, CHANNEL_USERNAME, db);
+    await airdropBot.init();
+
+    app.post("/v1/telegram/webhook", { config: { rateLimit: false } }, async (req, reply) => {
+      if (req.headers["x-telegram-bot-api-secret-token"] !== TELEGRAM_WEBHOOK_SECRET) {
+        return reply.code(401).send();
+      }
+      try {
+        await airdropBot.handleUpdate(req.body as Parameters<typeof airdropBot.handleUpdate>[0]);
+      } catch (err) {
+        req.log.error(err);
+      }
+      return { ok: true };
+    });
+    logger.info("airdrop bot enabled");
+  }
 
   let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
