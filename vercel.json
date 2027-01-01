@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm install",
-  "buildCommand": "npm run build --workspace @tmb/web",
+  "buildCommand": "npm run build --workspace @tmb/shared && npm run build --workspace @tmb/web",
   "outputDirectory": "apps/web/dist",
   "headers": [
     {
