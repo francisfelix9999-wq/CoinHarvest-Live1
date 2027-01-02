@@ -179,7 +179,11 @@ export function toClientQuestion(q: Question) {
 // Random questions for Mixed Quiz and similar modes. Uses crypto randomness.
 export function pickRandom(
   n: number,
-  filter: { subject?: string; category?: Category; difficulty?: Difficulty } = {},
+  filter: {
+    subject?: string | undefined;
+    category?: Category | undefined;
+    difficulty?: Difficulty | undefined;
+  } = {},
 ): Question[] {
   const copy = QUESTIONS.filter(
     (q) =>
@@ -188,9 +192,9 @@ export function pickRandom(
       (!filter.difficulty || q.difficulty === filter.difficulty),
   );
   const out: Question[] = [];
-  while (out.length < n && copy.length) {
-    const [q] = copy.splice(randomInt(copy.length), 1);
-    out.push(q);
+  while (out.length < n && copy.length > 0) {
+    const q = copy.splice(randomInt(copy.length), 1)[0];
+    if (q) out.push(q);
   }
   return out;
 }
