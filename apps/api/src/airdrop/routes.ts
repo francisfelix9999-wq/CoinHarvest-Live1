@@ -3,6 +3,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Bot } from "grammy";
 import { claimTask, ensureSchema, pool } from "./store.js";
 
+const CODE_REWARD = 100;
+const MAX_WRONG_CODES = 5;
+const WRONG_CODE_WINDOW_MS = 10 * 60 * 1000;
+
 // Checks that the request really comes from Telegram.
 function telegramUser(header: string | undefined, token: string) {
   if (!header?.startsWith("tma ")) return null;
@@ -22,6 +26,8 @@ function telegramUser(header: string | undefined, token: string) {
 }
 
 let nameColumn: Promise<unknown> | undefined;
+let codeTable: Promise<unknown> | undefined;
+const wrongCodes = new Map<number, { count: number; since: number }>();
 
 export function registerAirdropRoutes(app: FastifyInstance, bot: Bot, token: string) {
   const auth = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -115,6 +121,51 @@ export function registerAirdropRoutes(app: FastifyInstance, bot: Bot, token: str
       }
     }
     return { result: await claimTask(id, taskId) };
+  });
+
+  // Daily secret code. Set DAILY_CODE in Render and change it each day.
+  app.post("/v1/airdrop/code", async (req, reply) => {
+    const id = await auth(req, reply);
+    if (!id) return reply;
+
+    const secret = (process.env.DAILY_CODE ?? "").trim().toUpperCase();
+    if (!secret) return { error: "No code today" };
+
+    const now = Date.now();
+    let tries = wrongCodes.get(id);
+    if (!tries || now - tries.since > WRONG_CODE_WINDOW_MS) tries = { count: 0, since: now };
+    if (tries.count >= MAX_WRONG_CODES) return { error: "Too many tries. Wait 10 minutes" };
+
+    const raw = (req.body as { code?: unknown } | null)?.code;
+    const guess = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+    if (guess !== secret) {
+      wrongCodes.set(id, { count: tries.count + 1, since: tries.since });
+      return { error: "Wrong code" };
+    }
+
+    codeTable ??= pool.query(
+      `CREATE TABLE IF NOT EXISTS airdrop_code_claims (
+         user_id BIGINT NOT NULL,
+         day DATE NOT NULL,
+         PRIMARY KEY (user_id, day)
+       )`,
+    ).catch((err) => {
+      codeTable = undefined;
+      throw err;
+    });
+    await codeTable;
+
+    const row = (await pool.query(
+      `WITH claim AS (
+         INSERT INTO airdrop_code_claims (user_id, day)
+         VALUES ($1, (now() AT TIME ZONE 'UTC')::date)
+         ON CONFLICT DO NOTHING RETURNING user_id
+       )
+       UPDATE airdrop_users SET points = points + $2
+       WHERE id IN (SELECT user_id FROM claim) RETURNING points`,
+      [id, CODE_REWARD],
+    )).rows[0];
+    return row ? { result: "ok" } : { result: "already" };
   });
 
   app.post("/v1/airdrop/tap", async (req, reply) => {
