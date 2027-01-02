@@ -7,6 +7,7 @@
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "types": ["vite/client"],
+    "skipLibCheck": true,
     "allowImportingTsExtensions": false,
     "rootDir": "src",
     "noEmit": true,
