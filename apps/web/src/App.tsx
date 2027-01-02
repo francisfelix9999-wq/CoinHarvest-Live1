@@ -304,7 +304,45 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div classN          <div className="strip three">
+        <div className="brand">🌾 CoinHarvest</div>
+        <span className="pill streak">🔥 {u.streak}</span>
+        <span className="pill points">🪙 {u.points.toLocaleString()}</span>
+        {avatar}
+      </header>
+
+      {msg && <div className="card">{msg}</div>}
+
+      {tab === "Play" && round && (
+        <QuizRound round={round} onAnswer={answer} onDone={() => setRound(null)} />
+      )}
+
+      {tab === "Play" && !round && (
+        <>
+          <section className="hero">
+            <span className="timer">⏱ Resets in {timeLeft(Date.now())}</span>
+            <h1>Daily Challenge</h1>
+            <div className="sub">5 questions · Earn points</div>
+            <button className="pill-btn" onClick={() => startQuiz({ count: 5 })}>
+              ▶ Practice
+            </button>
+            <span className="hero-art" aria-hidden="true">🧠</span>
+          </section>
+
+          <div className="strip">
+            <button
+              className={`cell ${u.checked_in ? "done" : ""}`}
+              disabled={u.checked_in}
+              onClick={() => act("/checkin")}
+            >
+              {u.checked_in ? "✓ Checked in" : "Check in"}
+            </button>
+            <button className="cell" onClick={share}>
+              📨 Invite <span className="bonus">+50</span>
+            </button>
+          </div>
+
+          <DailyCode onDone={load} />
+                    <div className="strip three">
             {verifyCell("Telegram", channelTask)}
             {verifyCell("X", socialTask("X"))}
             {verifyCell("YouTube", socialTask("YouTube"))}
