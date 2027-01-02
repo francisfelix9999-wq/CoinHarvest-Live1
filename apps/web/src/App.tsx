@@ -11,11 +11,11 @@ type QuizOpts = {
   count?: number | undefined;
 };
 
-const TABS: [string, string, string][] = [
-  ["Play", "🎮", "Play"],
-  ["Leaderboard", "🏆", "Leaderboard"],
-  ["Rewards", "🎁", "Rewards"],
-  ["Profile", "👤", "Profile"],
+const TABS: [string, string][] = [
+  ["Play", "🎮"],
+  ["Leaderboard", "🏆"],
+  ["Rewards", "🎁"],
+  ["Profile", "👤"],
 ];
 const CATEGORIES = ["All", "STEM", "Humanities", "Fun", "Finance"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
@@ -37,10 +37,18 @@ function timeLeft(now: number): string {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// Safe date formatting: shows a dash instead of "Invalid Date".
+function fmtDate(value?: string | null): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB");
+}
+
 export function App() {
   const [tab, setTab] = useState("Play");
   const [data, setData] = useState<any>(null);
   const [board, setBoard] = useState<any>(null);
+  const [history, setHistory] = useState<any>(null);
   const [catalog, setCatalog] = useState<any>(null);
   const [round, setRound] = useState<any>(null);
   const [search, setSearch] = useState("");
@@ -133,6 +141,11 @@ export function App() {
         .then(setBoard)
         .catch((e: Error) => setMsg(e.message));
     }
+    if (tab === "Profile") {
+      call(ORIGIN + "/v1/quiz/history", undefined, "GET")
+        .then(setHistory)
+        .catch(() => {});
+    }
   }, [tab, call, load]);
 
   if (!data) {
@@ -198,6 +211,9 @@ export function App() {
       const result = await call(ORIGIN + `/v1/quiz/rounds/${round.roundId}/submit`, { answers });
       setRound({ ...round, answers, result });
       await load();
+      call(ORIGIN + "/v1/quiz/history", undefined, "GET")
+        .then(setHistory)
+        .catch(() => {});
     } catch (e: any) {
       setMsg(e.message);
       setRound(null);
@@ -235,9 +251,9 @@ export function App() {
   const taskList = (kind: string, title: string) => {
     const list = data.tasks.filter((t: any) => t.kind === kind);
     return (
-      <div className="card">
-        <b>{title}</b>
-        {!list.length && <div className="row muted">Coming soon</div>}
+      <section className="card info-card">
+        <div className="section-title">{title}</div>
+        {!list.length && <div className="empty">Coming soon</div>}
         {list.map((t: any) => (
           <div className="row" key={t.id}>
             <span>
@@ -259,7 +275,7 @@ export function App() {
             </span>
           </div>
         ))}
-      </div>
+      </section>
     );
   };
 
@@ -269,11 +285,20 @@ export function App() {
       s.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
+  const initial = name.charAt(0).toUpperCase();
   const avatar = tgUser.photo_url ? (
     <img className="avatar" src={tgUser.photo_url} alt="" />
   ) : (
-    <div className="avatar">{name.charAt(0).toUpperCase()}</div>
+    <div className="avatar">{initial}</div>
   );
+  const avatarLarge = tgUser.photo_url ? (
+    <img className="avatar-lg" src={tgUser.photo_url} alt="" />
+  ) : (
+    <div className="avatar-lg">{initial}</div>
+  );
+
+  const stats = history?.stats ?? { scored: 0, accuracy: 0 };
+  const rounds: any[] = history?.rounds ?? [];
 
   return (
     <div className="app">
@@ -303,7 +328,11 @@ export function App() {
           </section>
 
           <div className="strip">
-            <button className={`cell ${u.checked_in ? "done" : ""}`} disabled={u.checked_in} onClick={() => act("/checkin")}>
+            <button
+              className={`cell ${u.checked_in ? "done" : ""}`}
+              disabled={u.checked_in}
+              onClick={() => act("/checkin")}
+            >
               {u.checked_in ? "✓ Checked in" : "Check in"}
             </button>
             <button className="cell" onClick={share}>
@@ -326,7 +355,9 @@ export function App() {
 
           <div className="section-head">
             <h3>Quick play</h3>
-            <span className="energy">⚡ {u.energy} / {u.energy_level * 500}</span>
+            <span className="energy">
+              ⚡ {u.energy} / {u.energy_level * 500}
+            </span>
           </div>
           <div className="grid three">
             <button className="game lav" onClick={() => startQuiz({ count: 5 })}>
@@ -376,9 +407,11 @@ export function App() {
                 <span className="tag">Sponsored</span>
                 {sponsor.title}
               </span>
-              <span>
+              <span className="task-actions">
                 <button onClick={() => setTab("Rewards")}>View</button>
-                <button onClick={() => setHideAd(true)}>✕</button>
+                <button onClick={() => setHideAd(true)} aria-label="Dismiss">
+                  ✕
+                </button>
               </span>
             </div>
           )}
@@ -473,97 +506,76 @@ export function App() {
 
       {tab === "Leaderboard" && (
         <>
-          <h2>Leaderboard</h2>
-          <div className="card">
-            <b>🏆 All-time leaders</b>
-            {board?.top.map((p: any, i: number) => (
-              <div className={p.me ? "row me" : "row"} key={i}>
-                <span>
-                  #{i + 1} {p.name}
-                  {p.me ? " (you)" : ""}
-                </span>
-                <span>🪙 {p.points.toLocaleString()}</span>
-              </div>
-            ))}
-          </div>
+          <h1 className="page-title">Leaderboard</h1>
+          <section className="card info-card">
+            <div className="section-title">🏆 All-time leaders</div>
+            <div className="lb-sub">Top players by points</div>
+            {board?.top?.length ? (
+              board.top.map((p: any, i: number) => (
+                <div className={`lb-row ${p.me ? "you" : ""}`} key={i}>
+                  <span className="lb-rank">#{i + 1}</span>
+                  <span className="lb-name">
+                    {p.name}
+                    {p.me ? " (you)" : ""}
+                  </span>
+                  <span className="lb-pts">
+                    <span className="coin-dot" aria-hidden="true" />
+                    {p.points.toLocaleString()} pts
+                  </span>
+                </div>
+              ))
+            ) : (
+              <div className="empty">No players yet.</div>
+            )}
+          </section>
         </>
       )}
 
       {tab === "Rewards" && (
         <>
-          <h2>Rewards</h2>
-          <div className="card center">
-            <div className="hero-art-inline">🪙</div>
-            <h2>{u.points.toLocaleString()} pts</h2>
-            <button className="gold" onClick={() => setTab("Tap")}>
-              Play now →
-            </button>
-          </div>
-          {taskList("channel", "Telegram")}
-          {taskList("social", "Social")}
-          {taskList("referral", "Referrals")}
-          {taskList("sponsor", "Partners")}
-          <div className="card">
-            <b>Invite friends · +50 pts each</b>
-            <p className="muted">{u.referrals} joined</p>
-            <button className="gold" onClick={share}>
-              Share
-            </button>{" "}
-            <button
-              onClick={() =>
-                navigator.clipboard.writeText(link).then(
-                  () => setMsg("Link copied"),
-                  () => setMsg(link),
-                )
-              }
-            >
-              Copy link
-            </button>
-          </div>
-        </>
-      )}
-
-      {tab === "Profile" && (
-        <>
-          <h2>Profile</h2>
-          <div className="card center">
-            {avatar}
-            <h3>{name}</h3>
-            <div className="grid three">
-              <div>
-                <h3>#{board?.rank ?? "–"}</h3>
-                <span className="muted">Rank</span>
-              </div>
-              <div>
-                <h3>{u.streak}</h3>
-                <span className="muted">Day streak</span>
-              </div>
-              <div>
-                <h3>{u.referrals}</h3>
-                <span className="muted">Friends</span>
-              </div>
+          <h1 className="page-title">Rewards</h1>
+          <section className="card hero-card">
+            <div className="coin-icon" aria-hidden="true">
+              🪙
             </div>
-          </div>
-        </>
-      )}
+            <div className="balance">{u.points.toLocaleString()} pts</div>
+            <div className="balance-sub">Your all-time points balance</div>
+            <button className="btn-primary" onClick={() => setTab("Play")}>
+              Play a round →
+            </button>
+          </section>
 
-      <nav className="nav">
-        {TABS.map(([t, icon, label]) => (
-          <button
-            key={t}
-            className={tab === t || (tab === "Tap" && t === "Play") ? "on" : ""}
-            onClick={() => {
-              setRound(null);
-              setTab(t);
-            }}
-          >
-            <span className="icon">{icon}</span>
-            {label}
-          </button>
-        ))}
-      </nav>
-    </div>
-  );
-}
+          <section className="card info-card">
+            <div className="section-title">Token allocation</div>
+            <p className="body-text">
+              Allocations are based on the points you accumulate through quizzes, check-ins, and tasks.
+            </p>
+          </section>
 
-export default App;
+          <section className="card info-card">
+            <div className="section-title">Invite friends · +50 pts</div>
+            <p className="body-text">
+              Share your invite link. You earn 50 points each time a new player joins through your link.
+            </p>
+            <div className="qualified">
+              {u.referrals} joined · {(u.referrals * 50).toLocaleString()} pts earned
+            </div>
+            <div className="btn-row">
+              <button className="gold" onClick={share}>
+                Share
+              </button>
+              <button
+                className="btn-outline"
+                onClick={() =>
+                  navigator.clipboard.writeText(link).then(
+                    () => setMsg("Link copied"),
+                    () => setMsg(link),
+                  )
+                }
+              >
+                Copy link
+              </button>
+            </div>
+          </section>
+
+          <section className="card info-card"
