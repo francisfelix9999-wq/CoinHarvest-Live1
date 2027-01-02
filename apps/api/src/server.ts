@@ -13,6 +13,7 @@ import { createLogger, type AppLogger } from "./logger.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerRoutes } from "./routes/index.js";
 import { registerQuizRoutes } from "./quizRoutes.js";
+import { verifyTelegramUser } from "./telegramAuth.js";
 import { extractBearerToken } from "./security/index.js";
 
 const HOOK = "/v1/telegram/webhook";
@@ -57,15 +58,14 @@ export async function buildServer({ config, logger, db, sessions }: ServerDepend
   registerHealthRoutes(app, { db, version: "0.1.0" });
   registerRoutes(app, { sessions });
 
-  // Quiz routes use the same Bearer session token as the rest of the API.
+  // Quiz routes use the same Telegram login as the airdrop routes.
   registerQuizRoutes(app, async (req, reply) => {
-    try {
-      const session = sessions.authenticate(extractBearerToken(req.headers.authorization));
-      return Number(session.userId);
-    } catch {
+    const user = verifyTelegramUser(req.headers.authorization, process.env.BOT_TOKEN ?? "");
+    if (!user) {
       await reply.code(401).send({ error: "Sign-in required" });
       return null;
     }
+    return user.id;
   });
 
   return app;
