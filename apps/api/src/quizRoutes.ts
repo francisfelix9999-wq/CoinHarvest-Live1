@@ -113,4 +113,73 @@ export function registerQuizRoutes(app: FastifyInstance, auth: Auth) {
 
     // Only include filters that were actually set, so no undefined values are passed.
     const filter: { subject?: string; difficulty?: Difficulty } = {};
-    if (subject) f
+    if (subject) filter.subject = subject;
+    if (difficulty) filter.difficulty = difficulty;
+
+    const questions = pickRandom(count, filter);
+    if (questions.length === 0) {
+      return reply.code(404).send({ error: "No questions match" });
+    }
+
+    const row = (await pool.query(
+      `INSERT INTO quiz_rounds (user_id, subject, difficulty, question_ids)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [id, subject ?? null, difficulty ?? null, questions.map((q) => q.id)],
+    )).rows[0];
+
+    return {
+      roundId: String(row.id),
+      questions: questions.map(toClientQuestion),
+    };
+  });
+
+  // Submit answers. The server grades against its own answer key and awards points.
+  app.post("/v1/quiz/rounds/:roundId/submit", async (req, reply) => {
+    const id = await auth(req, reply);
+    if (!id) return reply;
+    await ensureQuizSchema();
+
+    const { roundId } = req.params as { roundId: string };
+    if (!/^\d+$/.test(roundId)) return reply.code(400).send({ error: "Bad round id" });
+
+    const answers = (req.body as { answers?: unknown } | null)?.answers;
+
+    const round = (await pool.query(
+      `SELECT question_ids FROM quiz_rounds
+       WHERE id = $1 AND user_id = $2 AND graded_at IS NULL
+         AND created_at > now() - interval '${ROUND_TTL}'`,
+      [roundId, id],
+    )).rows[0];
+    if (!round) {
+      return reply.code(409).send({ error: "Round not found, already graded, or expired" });
+    }
+
+    const graded = gradeRound(round.question_ids, answers);
+    if (!graded) return reply.code(400).send({ error: "Bad answers" });
+
+    const points =
+      graded.score * POINTS_PER_CORRECT + (graded.score === graded.total ? PERFECT_BONUS : 0);
+
+    // Mark the round graded first. Only the request that wins this update awards points,
+    // so resubmitting the same round can't pay out twice.
+    const claimed = (await pool.query(
+      `UPDATE quiz_rounds SET graded_at = now(), score = $2, points = $3
+       WHERE id = $1 AND graded_at IS NULL RETURNING id`,
+      [roundId, graded.score, points],
+    )).rows[0];
+    if (!claimed) return reply.code(409).send({ error: "Round already graded" });
+
+    const balance = (await pool.query(
+      "UPDATE airdrop_users SET points = points + $2 WHERE id = $1 RETURNING points",
+      [id, points],
+    )).rows[0];
+
+    return {
+      score: graded.score,
+      total: graded.total,
+      points,
+      balance: balance?.points,
+      results: graded.results,
+    };
+  });
+}
