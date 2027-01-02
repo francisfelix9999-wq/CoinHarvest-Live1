@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CSS } from "./appCss";
 import { QuizRound } from "./QuizRound";
 
 const ORIGIN = "https://coinharvest-live1-1.onrender.com";
@@ -12,11 +11,11 @@ type QuizOpts = {
   count?: number | undefined;
 };
 
-const TABS: [string, string][] = [
-  ["Play", "🎮"],
-  ["Leaderboard", "🏆"],
-  ["Rewards", "🎁"],
-  ["Profile", "👤"],
+const TABS: [string, string, string][] = [
+  ["Play", "🎮", "Play"],
+  ["Leaderboard", "🏆", "Leaderboard"],
+  ["Rewards", "🎁", "Rewards"],
+  ["Profile", "👤", "Profile"],
 ];
 const CATEGORIES = ["All", "STEM", "Humanities", "Fun", "Finance"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
@@ -27,7 +26,7 @@ const WORDS: Record<string, string> = {
   unavailable: "Task ended",
 };
 
-// Time left until the next UTC midnight, formatted HH:MM:SS.
+// Time until the next UTC midnight, formatted HH:MM:SS.
 function timeLeft(now: number): string {
   const d = new Date(now);
   const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
@@ -35,6 +34,8 @@ function timeLeft(now: number): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
 }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function App() {
   const [tab, setTab] = useState("Play");
@@ -137,8 +138,7 @@ export function App() {
   if (!data) {
     return (
       <div className="app center">
-        <style>{CSS}</style>
-        <p>{msg || "Loading…"}</p>
+        <p className="muted">{msg || "Loading…"}</p>
       </div>
     );
   }
@@ -146,13 +146,12 @@ export function App() {
   const u = data.user;
   const tgUser = tg()?.initDataUnsafe?.user ?? {};
   const name: string = tgUser.first_name ?? "Player";
-  const avatarUrl: string | undefined = tgUser.photo_url;
   const link = `https://t.me/${data.botUsername}?start=${data.userId}`;
   const spinReady = !u.last_spin_at || Date.now() - Date.parse(u.last_spin_at) >= 86400000;
   const sponsor = data.tasks.find((t: any) => t.kind === "sponsor" && !t.done);
   const channelTask = data.tasks.find((t: any) => t.kind === "channel");
-  const social = (name: string) =>
-    data.tasks.find((t: any) => t.kind === "social" && (t.partner === name || String(t.title).includes(name)));
+  const socialTask = (label: string) =>
+    data.tasks.find((t: any) => t.kind === "social" && (t.partner === label || String(t.title).includes(label)));
   const buzz = () => tg()?.HapticFeedback?.impactOccurred("light");
 
   const tap = () => {
@@ -211,7 +210,7 @@ export function App() {
     else if (t.url) tg()?.openLink(t.url);
   };
 
-  // Opens the task, then tries to claim it once the user has had time to complete it.
+  // Opens the task, then claims it after a short wait so the server can verify it.
   const verify = (t: any) => {
     if (t.url) open(t);
     setMsg("Checking… claim in a few seconds");
@@ -224,8 +223,8 @@ export function App() {
     );
 
   const verifyCell = (label: string, t: any) => {
-    if (!t) return <div className="cell" style={{ opacity: 0.5 }}>{label}</div>;
-    if (t.done) return <div className="cell ok">{label} ✓</div>;
+    if (!t) return <div className="cell muted">{label}</div>;
+    if (t.done) return <div className="cell done">{label} ✓</div>;
     return (
       <button className="cell" onClick={() => verify(t)}>
         {label} · Verify
@@ -238,7 +237,7 @@ export function App() {
     return (
       <div className="card">
         <b>{title}</b>
-        {!list.length && <div className="row">Coming soon</div>}
+        {!list.length && <div className="row muted">Coming soon</div>}
         {list.map((t: any) => (
           <div className="row" key={t.id}>
             <span>
@@ -248,7 +247,7 @@ export function App() {
               <br />
               <small className="me">+{t.reward}</small>
             </span>
-            <span style={{ whiteSpace: "nowrap" }}>
+            <span className="task-actions">
               {t.url && !t.done && <button onClick={() => open(t)}>Open</button>}
               <button
                 className="gold"
@@ -267,27 +266,24 @@ export function App() {
   const subjects = (catalog?.subjects ?? []).filter(
     (s: any) =>
       (cat === "All" || s.category === cat) &&
-      (!diff || true) &&
       s.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
-  const avatar = avatarUrl ? (
-    <img className="avatar" src={avatarUrl} alt="" />
+  const avatar = tgUser.photo_url ? (
+    <img className="avatar" src={tgUser.photo_url} alt="" />
   ) : (
     <div className="avatar">{name.charAt(0).toUpperCase()}</div>
   );
 
   return (
     <div className="app">
-      <style>{CSS}</style>
-      <header className="top">
+      <header className="topbar">
         <div className="brand">🌾 CoinHarvest</div>
-        <div className="right">
-          <span className="pill streak">🔥 {u.streak}</span>
-          <span className="pill pts">🪙 {u.points.toLocaleString()} pts</span>
-          {avatar}
-        </div>
+        <span className="pill streak">🔥 {u.streak}</span>
+        <span className="pill points">🪙 {u.points.toLocaleString()}</span>
+        {avatar}
       </header>
+
       {msg && <div className="card">{msg}</div>}
 
       {tab === "Play" && round && (
@@ -296,38 +292,39 @@ export function App() {
 
       {tab === "Play" && !round && (
         <>
-          <div className="hero">
-            <span className="timer">⏱ {timeLeft(Date.now())} left</span>
+          <section className="hero">
+            <span className="timer">⏱ Resets in {timeLeft(Date.now())}</span>
             <h1>Daily Challenge</h1>
-            <div className="sub">5 questions • Earn points</div>
-            <button className="pillBtn" onClick={() => startQuiz({ count: 5 })}>
+            <div className="sub">5 questions · Earn points</div>
+            <button className="pill-btn" onClick={() => startQuiz({ count: 5 })}>
               ▶ Practice
             </button>
-            <span className="heroArt">🧠</span>
-          </div>
+            <span className="hero-art" aria-hidden="true">🧠</span>
+          </section>
 
           <div className="strip">
-            <button className="cell" disabled={u.checked_in} onClick={() => act("/checkin")}>
+            <button className={`cell ${u.checked_in ? "done" : ""}`} disabled={u.checked_in} onClick={() => act("/checkin")}>
               {u.checked_in ? "✓ Checked in" : "Check in"}
             </button>
             <button className="cell" onClick={share}>
-              📨 Invite <b className="bonus">+50</b>
+              📨 Invite <span className="bonus">+50</span>
             </button>
           </div>
+
           <div className="strip three">
             {verifyCell("Telegram", channelTask)}
-            {verifyCell("X", social("X"))}
-            {verifyCell("YouTube", social("YouTube"))}
+            {verifyCell("X", socialTask("X"))}
+            {verifyCell("YouTube", socialTask("YouTube"))}
           </div>
 
           {channelTask?.url && (
             <button className="club" onClick={() => tg()?.openTelegramLink(channelTask.url)}>
               <span>👥 CoinHarvest Community</span>
-              <span>Join ›</span>
+              <span className="bonus">Join ›</span>
             </button>
           )}
 
-          <div className="sectionHead" style={{ marginTop: 18 }}>
+          <div className="section-head">
             <h3>Quick play</h3>
             <span className="energy">⚡ {u.energy} / {u.energy_level * 500}</span>
           </div>
@@ -335,36 +332,40 @@ export function App() {
             <button className="game lav" onClick={() => startQuiz({ count: 5 })}>
               <b>Mixed Quiz</b>
               <small>5 random questions</small>
-              <i>🎮</i>
+              <span className="icon">🎮</span>
             </button>
             <button className="game mint" onClick={() => startQuiz({ count: 5 })}>
               <b>Logic Puzzles</b>
               <small>5 brain teasers</small>
-              <i>🧩</i>
+              <span className="icon">🧩</span>
             </button>
             <button className="game peach" onClick={() => startQuiz({ count: 5 })}>
               <b>Memory Rush</b>
               <small>5 patterns</small>
-              <i>🧠</i>
+              <span className="icon">🧠</span>
             </button>
           </div>
 
-          <button className="tile" style={{ width: "100%", marginTop: 10 }} onClick={() => setMore(!more)}>
+          <button className="tile" style={{ marginTop: 10 }} onClick={() => setMore(!more)}>
             {more ? "▲ Hide more games" : "▼ More games"}
           </button>
           {more && (
             <div className="grid two" style={{ marginTop: 10 }}>
               <button className="tile" onClick={() => startQuiz({ count: 10 })}>
-                ⏱ Speed Sprint<small>10 questions</small>
+                ⏱ Speed Sprint
+                <small>10 questions</small>
               </button>
               <button className="tile" disabled={!spinReady} onClick={() => act("/spin")}>
-                🎡 Daily Spin<small>{spinReady ? "Ready now" : "Come back tomorrow"}</small>
+                🎡 Daily Spin
+                <small>{spinReady ? "Ready now" : "Come back tomorrow"}</small>
               </button>
               <button className="tile" onClick={() => setTab("Tap")}>
-                🪙 Tap Fever<small>Tap the coin</small>
+                🪙 Tap Fever
+                <small>Tap the coin</small>
               </button>
               <button className="tile" onClick={() => setTab("Tap")}>
-                ⚡ Upgrades<small>Boost taps and energy</small>
+                ⚡ Upgrades
+                <small>Boost taps and energy</small>
               </button>
             </div>
           )}
@@ -382,12 +383,12 @@ export function App() {
             </div>
           )}
 
-          <div className="sectionHead" style={{ marginTop: 18 }}>
+          <div className="section-head">
             <h3>Quiz categories</h3>
           </div>
           <input
             className="search"
-            placeholder="🔍 Search"
+            placeholder="Search subjects"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -412,6 +413,7 @@ export function App() {
               );
             })}
           </div>
+
           <div className="grid two">
             {subjects.map((s: any) => (
               <button
@@ -422,16 +424,16 @@ export function App() {
                   startQuiz(diff ? { subject: s.id, difficulty: diff, count: 5 } : { subject: s.id, count: 5 })
                 }
               >
-                <span className="ico">{s.icon}</span>
+                <span className="icon">{s.icon}</span>
                 <span>
                   <b>{s.name}</b>
-                  <small>{s.questionCount} questions</small>
+                  <small>{plural(s.questionCount, "question")}</small>
                 </span>
                 <span className="chev">›</span>
               </button>
             ))}
           </div>
-          {catalog && !subjects.length && <p className="center">No subjects match.</p>}
+          {catalog && !subjects.length && <p className="center muted">No subjects match.</p>}
         </>
       )}
 
@@ -440,11 +442,11 @@ export function App() {
           <button className="coin" onClick={tap}>
             🌾
           </button>
-          <div>{combo >= 80 ? "🔥 TAP FEVER!" : "Combo"}</div>
+          <div>{combo >= 80 ? "🔥 Tap fever!" : "Combo"}</div>
           <div className="bar">
-            <s style={{ width: `${combo}%` }} />
+            <span style={{ width: `${combo}%` }} />
           </div>
-          <div>
+          <div className="muted">
             ⚡ {u.energy} / {u.energy_level * 500}
           </div>
           <h3>Upgrades</h3>
@@ -455,7 +457,7 @@ export function App() {
               onClick={() => act("/upgrade", { type: "multitap" })}
             >
               👆 Multitap Lv{u.multitap_level}
-              <br />🪙 {500 * u.multitap_level}
+              <small>🪙 {500 * u.multitap_level}</small>
             </button>
             <button
               className="tile"
@@ -463,7 +465,7 @@ export function App() {
               onClick={() => act("/upgrade", { type: "energy" })}
             >
               🔋 Energy Lv{u.energy_level}
-              <br />🪙 {500 * u.energy_level}
+              <small>🪙 {500 * u.energy_level}</small>
             </button>
           </div>
         </div>
@@ -491,9 +493,9 @@ export function App() {
         <>
           <h2>Rewards</h2>
           <div className="card center">
-            <div style={{ fontSize: 56 }}>🪙</div>
+            <div className="hero-art-inline">🪙</div>
             <h2>{u.points.toLocaleString()} pts</h2>
-            <button className="gold" onClick={() => setTab("Play")}>
+            <button className="gold" onClick={() => setTab("Tap")}>
               Play now →
             </button>
           </div>
@@ -503,10 +505,10 @@ export function App() {
           {taskList("sponsor", "Partners")}
           <div className="card">
             <b>Invite friends · +50 pts each</b>
-            <p>{u.referrals} joined</p>
+            <p className="muted">{u.referrals} joined</p>
             <button className="gold" onClick={share}>
               Share
-            </button>
+            </button>{" "}
             <button
               onClick={() =>
                 navigator.clipboard.writeText(link).then(
@@ -529,21 +531,24 @@ export function App() {
             <h3>{name}</h3>
             <div className="grid three">
               <div>
-                <h3>#{board?.rank ?? "–"}</h3>Rank
+                <h3>#{board?.rank ?? "–"}</h3>
+                <span className="muted">Rank</span>
               </div>
               <div>
-                <h3>{u.streak}</h3>Day streak
+                <h3>{u.streak}</h3>
+                <span className="muted">Day streak</span>
               </div>
               <div>
-                <h3>{u.referrals}</h3>Friends
+                <h3>{u.referrals}</h3>
+                <span className="muted">Friends</span>
               </div>
             </div>
           </div>
         </>
       )}
 
-      <nav>
-        {TABS.map(([t, icon]) => (
+      <nav className="nav">
+        {TABS.map(([t, icon, label]) => (
           <button
             key={t}
             className={tab === t || (tab === "Tap" && t === "Play") ? "on" : ""}
@@ -552,8 +557,8 @@ export function App() {
               setTab(t);
             }}
           >
-            <i>{icon}</i>
-            {t}
+            <span className="icon">{icon}</span>
+            {label}
           </button>
         ))}
       </nav>
