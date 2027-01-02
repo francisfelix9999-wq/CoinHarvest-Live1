@@ -1,21 +1,10 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import "./styles.css";
+import React from "react";
+import ReactDOM from "react-dom/client";
 import { App } from "./App";
+import "./app.css";
 
-/**
- * Entry point for the Telegram Mini App.
- * Mounts React into #root from index.html. The stylesheet is imported here so it is
- * bundled with the app and applied before the first render.
- */
-
-const container = document.getElementById("root");
-if (container === null) {
-  throw new Error("Missing #root element in index.html");
-}
-
-createRoot(container).render(
-  <StrictMode>
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
     <App />
-  </StrictMode>,
+  </React.StrictMode>,
 );
