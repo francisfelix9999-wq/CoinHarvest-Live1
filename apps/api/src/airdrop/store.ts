@@ -56,6 +56,11 @@ INSERT INTO airdrop_tasks (id, kind, title, url, chat_id, reward, referrals_need
   ('ref-5', 'referral', 'Invite 5 friends', NULL, NULL, 500, 5)
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO airdrop_tasks (id, kind, title, partner, url, reward) VALUES
+  ('follow-x', 'social', 'Follow us on X', 'X', 'https://x.com/Dummiedotfun', 100),
+  ('sub-youtube', 'social', 'Subscribe on YouTube', 'YouTube', 'https://www.youtube.com/@DentalHealthExplained', 100)
+ON CONFLICT (id) DO NOTHING;
+
 INSERT INTO airdrop_claims (user_id, task_id)
   SELECT id, 'join-channel' FROM airdrop_users WHERE claimed
 ON CONFLICT DO NOTHING;
