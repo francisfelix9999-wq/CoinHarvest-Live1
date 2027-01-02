@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const ORIGIN = "https://coinharvest-live1-1.onrender.com";
@@ -6,9 +5,9 @@ const AIRDROP = ORIGIN + "/v1/airdrop";
 const tg = (): any => (window as any).Telegram?.WebApp;
 
 type QuizOpts = {
-  subject?: string;
-  difficulty?: string;
-  count?: number;
+  subject?: string | undefined;
+  difficulty?: string | undefined;
+  count?: number | undefined;
 };
 
 const CSS = `
@@ -49,7 +48,7 @@ input{width:100%;background:#1a2133;color:#f6f1e3;border:1px solid #2a3350;borde
 .bar{height:10px;background:#1a2133;border-radius:9px;overflow:hidden;margin:8px 0}
 .bar s{display:block;height:100%;background:#ffc94d}
 .coin{width:220px;height:220px;border-radius:50%;font-size:80px;margin:16px;background:radial-gradient(#ffe08a,#c98a10);box-shadow:0 0 55px #e9a91f;touch-action:manipulation}
-nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#121827f2;padding:8px 0 calc(8px + env(safe-area-inset-bottom));font-size:12px;color:#8d96ab;z-index:10}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#121827f2;padding:8px 0 calc(8px + env(safe-area-inset-bottom));font-size:12px;color:#8d96ab}
 nav button{font-size:12px}
 nav i{display:block;font-style:normal;font-size:22px}
 nav .on{color:#ffc94d;font-weight:800}
@@ -61,10 +60,8 @@ const TABS: [string, string][] = [
   ["Rewards", "🎁"],
   ["Profile", "👤"],
 ];
-
 const CATEGORIES = ["All", "STEM", "Finance", "Fun"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
-
 const WORDS: Record<string, string> = {
   ok: "Reward added!",
   already: "Already claimed",
@@ -85,7 +82,6 @@ export function App() {
   const [msg, setMsg] = useState("");
   const [combo, setCombo] = useState(0);
   const [hideAd, setHideAd] = useState(false);
-
   const pending = useRef(0);
   const sending = useRef(false);
 
@@ -99,104 +95,61 @@ export function App() {
         },
         body: body ? JSON.stringify(body) : null,
       });
-
       const json: any = await res.json();
-
-      if (!res.ok) {
-        throw new Error(json.error ?? "Request failed");
-      }
-
+      if (!res.ok) throw new Error(json.error ?? "Request failed");
       return json;
     },
     [],
   );
 
   const load = useCallback(
-    () =>
-      call(AIRDROP + "/me", undefined, "GET")
-        .then(setData)
-        .catch((e: Error) => setMsg(e.message)),
+    () => call(AIRDROP + "/me", undefined, "GET").then(setData).catch((e: Error) => setMsg(e.message)),
     [call],
   );
 
   const flush = useCallback(async () => {
     if (sending.current || !pending.current) return;
-
     sending.current = true;
-
     const taps = Math.min(pending.current, 50);
     pending.current -= taps;
-
     try {
       const r = await call(AIRDROP + "/tap", { taps });
-
       setData((d: any) => {
-        if (!d) return d;
-
         const extra = pending.current * d.user.multitap_level;
-
-        return {
-          ...d,
-          user: {
-            ...d.user,
-            points: r.points + extra,
-            energy: Math.max(0, r.energy - extra),
-          },
-        };
+        return { ...d, user: { ...d.user, points: r.points + extra, energy: Math.max(0, r.energy - extra) } };
       });
     } catch {
       pending.current = 0;
       await load();
-    } finally {
-      sending.current = false;
     }
+    sending.current = false;
   }, [call, load]);
 
   useEffect(() => {
     const s = document.createElement("script");
-
     s.src = "https://telegram.org/js/telegram-web-app.js";
-
     s.onload = () => {
       tg()?.ready();
       tg()?.expand();
-
       load();
-
       call(ORIGIN + "/v1/quiz/catalog", undefined, "GET")
         .then(setCatalog)
         .catch(() => {});
     };
-
     document.head.appendChild(s);
-
-    return () => {
-      s.remove();
-    };
   }, [load, call]);
 
   useEffect(() => {
     const send = setInterval(flush, 2000);
-
     const tick = setInterval(() => {
       setCombo((c) => Math.max(0, c - 10));
-
       setData((d: any) =>
-        d
-          ? {
-              ...d,
-              user: {
-                ...d.user,
-                energy: Math.min(
-                  d.user.energy_level * 500,
-                  d.user.energy + 1,
-                ),
-              },
-            }
-          : d,
+        d && {
+          ...d,
+          user: { ...d.user, energy: Math.min(d.user.energy_level * 500, d.user.energy + 1) },
+        },
       );
     }, 1000);
-
     return () => {
       clearInterval(send);
       clearInterval(tick);
@@ -205,11 +158,8 @@ export function App() {
 
   useEffect(() => {
     setMsg("");
-
     if (!tg()?.initData) return;
-
     load();
-
     if (tab === "Leaderboard" || tab === "Profile") {
       call(AIRDROP + "/leaderboard", undefined, "GET")
         .then(setBoard)
@@ -221,71 +171,35 @@ export function App() {
     return (
       <div className="app center">
         <style>{CSS}</style>
-
         <p>
-          {msg || "Loading…"} | Data:{" "}
-          {tg()?.initData ? "YES" : "NO"} | Platform:{" "}
-          {tg()?.platform ?? "none"}
+          {msg || "Loading…"} | Data: {tg()?.initData ? "YES" : "NO"} | Platform: {tg()?.platform ?? "none"}
         </p>
       </div>
     );
   }
 
   const u = data.user;
-
-  const name: string =
-    tg()?.initDataUnsafe?.user?.first_name ?? "Player";
-
-  const link =
-    `https://t.me/${data.botUsername}?start=${data.userId}`;
-
-  const spinReady =
-    !u.last_spin_at ||
-    Date.now() - Date.parse(u.last_spin_at) >= 86400000;
-
-  const sponsor = data.tasks.find(
-    (t: any) => t.kind === "sponsor" && !t.done,
-  );
-
-  const buzz = () =>
-    tg()?.HapticFeedback?.impactOccurred("light");
+  const name: string = tg()?.initDataUnsafe?.user?.first_name ?? "Player";
+  const link = `https://t.me/${data.botUsername}?start=${data.userId}`;
+  const spinReady = !u.last_spin_at || Date.now() - Date.parse(u.last_spin_at) >= 86400000;
+  const sponsor = data.tasks.find((t: any) => t.kind === "sponsor" && !t.done);
+  const buzz = () => tg()?.HapticFeedback?.impactOccurred("light");
 
   const tap = () => {
     if (u.energy < 1) return;
-
     buzz();
-
     pending.current += 1;
-
     setCombo((c) => Math.min(100, c + 4));
-
     const gain = Math.min(u.multitap_level, u.energy);
-
-    setData({
-      ...data,
-      user: {
-        ...u,
-        points: u.points + gain,
-        energy: u.energy - gain,
-      },
-    });
+    setData({ ...data, user: { ...u, points: u.points + gain, energy: u.energy - gain } });
   };
 
   const act = async (path: string, body?: unknown) => {
     buzz();
-
     try {
       await flush();
-
       const r = await call(AIRDROP + path, body);
-
-      setMsg(
-        r.error ??
-          (r.prize
-            ? `You won ${r.prize}!`
-            : WORDS[r.result] ?? "Done!"),
-      );
-
+      setMsg(r.error ?? (r.prize ? `You won ${r.prize}!` : WORDS[r.result] ?? "Done!"));
       await load();
     } catch (e: any) {
       setMsg(e.message);
@@ -295,17 +209,9 @@ export function App() {
   const startQuiz = async (opts: QuizOpts) => {
     buzz();
     setMsg("");
-
     try {
       const r = await call(ORIGIN + "/v1/quiz/rounds", opts);
-
-      setRound({
-        roundId: r.roundId,
-        questions: r.questions,
-        i: 0,
-        answers: [],
-        result: null,
-      });
+      setRound({ roundId: r.roundId, questions: r.questions, i: 0, answers: [], result: null });
     } catch (e: any) {
       setMsg(e.message);
     }
@@ -313,33 +219,15 @@ export function App() {
 
   const answer = async (choice: number) => {
     if (!round) return;
-
     buzz();
-
     const answers = [...round.answers, choice];
-
     if (round.i + 1 < round.questions.length) {
-      setRound({
-        ...round,
-        i: round.i + 1,
-        answers,
-      });
-
+      setRound({ ...round, i: round.i + 1, answers });
       return;
     }
-
     try {
-      const result = await call(
-        ORIGIN + `/v1/quiz/rounds/${round.roundId}/submit`,
-        { answers },
-      );
-
-      setRound({
-        ...round,
-        answers,
-        result,
-      });
-
+      const result = await call(ORIGIN + `/v1/quiz/rounds/${round.roundId}/submit`, { answers });
+      setRound({ ...round, answers, result });
       await load();
     } catch (e: any) {
       setMsg(e.message);
@@ -348,15 +236,9 @@ export function App() {
   };
 
   const open = (t: any) => {
-    call(AIRDROP + `/tasks/${t.id}/open`).catch(
-      (e: Error) => setMsg(e.message),
-    );
-
-    if (t.url.startsWith("https://t.me/")) {
-      tg()?.openTelegramLink(t.url);
-    } else {
-      tg()?.openLink(t.url);
-    }
+    call(AIRDROP + `/tasks/${t.id}/open`).catch((e: Error) => setMsg(e.message));
+    if (t.url.startsWith("https://t.me/")) tg()?.openTelegramLink(t.url);
+    else tg()?.openLink(t.url);
   };
 
   const share = () =>
@@ -365,52 +247,26 @@ export function App() {
     );
 
   const taskList = (kind: string, title: string) => {
-    const list = data.tasks.filter(
-      (t: any) => t.kind === kind,
-    );
-
+    const list = data.tasks.filter((t: any) => t.kind === kind);
     return (
       <div className="card">
         <b>{title}</b>
-
-        {!list.length && (
-          <div className="row">Coming soon</div>
-        )}
-
+        {!list.length && <div className="row">Coming soon</div>}
         {list.map((t: any) => (
           <div className="row" key={t.id}>
             <span>
-              {kind === "sponsor" && (
-                <span className="tag">Sponsored</span>
-              )}
-
-              {t.partner && (
-                <span className="tag">{t.partner}</span>
-              )}
-
+              {kind === "sponsor" && <span className="tag">Sponsored</span>}
+              {t.partner && <span className="tag">{t.partner}</span>}
               {t.title}
               <br />
-
               <small className="me">+{t.reward}</small>
             </span>
-
             <span style={{ whiteSpace: "nowrap" }}>
-              {t.url && !t.done && (
-                <button onClick={() => open(t)}>
-                  Open
-                </button>
-              )}
-
+              {t.url && !t.done && <button onClick={() => open(t)}>Open</button>}
               <button
                 className="gold"
-                disabled={
-                  t.done ||
-                  (kind === "referral" &&
-                    u.referrals < t.referrals_needed)
-                }
-                onClick={() =>
-                  act(`/tasks/${t.id}/claim`)
-                }
+                disabled={t.done || (kind === "referral" && u.referrals < t.referrals_needed)}
+                onClick={() => act(`/tasks/${t.id}/claim`)}
               >
                 {t.done ? "✓" : "Claim"}
               </button>
@@ -424,68 +280,46 @@ export function App() {
   const subjects = (catalog?.subjects ?? []).filter(
     (s: any) =>
       (cat === "All" || s.category === cat) &&
-      s.name
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
+      s.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
   const quizView = () => {
     if (round.result) {
       const r = round.result;
-
       return (
         <div className="card center">
           <h2>
             {r.score} / {r.total} correct
           </h2>
-
           <p className="me">+{r.points} points</p>
-
           {r.results.map((res: any, i: number) => (
             <div className="row" key={res.id}>
               <span>
-                {i + 1}.{" "}
-                {res.correct ? "✅ Correct" : "❌ Wrong"}
+                {i + 1}. {res.correct ? "✅ Correct" : "❌ Wrong"}
                 <br />
                 <small>{res.explanation}</small>
               </span>
             </div>
           ))}
-
-          <button
-            className="gold"
-            onClick={() => setRound(null)}
-          >
+          <button className="gold" onClick={() => setRound(null)}>
             Done
           </button>
         </div>
       );
     }
-
     const q = round.questions[round.i];
-
     return (
       <div className="card">
         <small>
-          Question {round.i + 1} of {round.questions.length} ·{" "}
-          {q.difficulty}
+          Question {round.i + 1} of {round.questions.length} · {q.difficulty}
         </small>
-
         <h3>{q.prompt}</h3>
-
         {q.options.map((o: string, i: number) => (
-          <button
-            key={i}
-            className="opt"
-            onClick={() => answer(i)}
-          >
+          <button key={i} className="opt" onClick={() => answer(i)}>
             {o}
           </button>
         ))}
-
-        <button onClick={() => setRound(null)}>
-          Quit
-        </button>
+        <button onClick={() => setRound(null)}>Quit</button>
       </div>
     );
   };
@@ -493,15 +327,11 @@ export function App() {
   return (
     <div className="app">
       <style>{CSS}</style>
-
       <header>
         🌾 CoinHarvest
         <b className="pill">🔥 {u.streak}</b>
-        <span className="pill">
-          🪙 {u.points.toLocaleString()}
-        </span>
+        <span className="pill">🪙 {u.points.toLocaleString()}</span>
       </header>
-
       {msg && <div className="card">{msg}</div>}
 
       {tab === "Play" && round && quizView()}
@@ -511,96 +341,47 @@ export function App() {
           <div className="hero">
             <span>🏆</span>
             <h1>Daily Harvest</h1>
-
             <div>Day {u.streak} of 7</div>
-
-            <button
-              className="gold"
-              disabled={u.checked_in}
-              onClick={() => act("/checkin")}
-            >
-              {u.checked_in
-                ? "✓ Checked in"
-                : "Check in"}
+            <button className="gold" disabled={u.checked_in} onClick={() => act("/checkin")}>
+              {u.checked_in ? "✓ Checked in" : "Check in"}
             </button>
           </div>
 
           <div className="card grid three center">
             <button onClick={share}>📨 Invite</button>
-            <button onClick={() => setTab("Rewards")}>
-              📢 Telegram
-            </button>
-            <button onClick={() => setTab("Rewards")}>
-              ✅ Tasks
-            </button>
+            <button onClick={() => setTab("Rewards")}>📢 Telegram</button>
+            <button onClick={() => setTab("Rewards")}>✅ Tasks</button>
           </div>
 
           <h3>Quick play</h3>
-
           <div className="grid three">
-            <button
-              className="game"
-              style={{ background: "#ffe3a3" }}
-              onClick={() => startQuiz({ count: 5 })}
-            >
+            <button className="game" style={{ background: "#ffe3a3" }} onClick={() => startQuiz({ count: 5 })}>
               <b>Mixed Quiz</b>
               <br />
               <small>5 questions</small>
               <i>🧠</i>
             </button>
-
-            <button
-              className="game"
-              style={{ background: "#c9f2dc" }}
-              disabled={!spinReady}
-              onClick={() => act("/spin")}
-            >
+            <button className="game" style={{ background: "#c9f2dc" }} disabled={!spinReady} onClick={() => act("/spin")}>
               <b>{spinReady ? "Lucky Spin" : "Spin used"}</b>
               <i>🎡</i>
             </button>
-
-            <button
-              className="game"
-              style={{ background: "#e3d9ff" }}
-              onClick={() => setTab("Tap")}
-            >
+            <button className="game" style={{ background: "#e3d9ff" }} onClick={() => setTab("Tap")}>
               <b>Upgrades</b>
               <i>⚡</i>
             </button>
           </div>
-
           <div className="grid three" style={{ marginTop: 10 }}>
-            <button
-              className="game"
-              style={{
-                background: "#2a3350",
-                color: "#f6f1e3",
-              }}
-              disabled
-            >
+            <button className="game" style={{ background: "#2a3350", color: "#f6f1e3" }} disabled>
               <b>Logic Puzzles</b>
               <br />
               <small>Soon</small>
             </button>
-
-            <button
-              className="game"
-              style={{
-                background: "#2a3350",
-                color: "#f6f1e3",
-              }}
-              disabled
-            >
+            <button className="game" style={{ background: "#2a3350", color: "#f6f1e3" }} disabled>
               <b>Memory Rush</b>
               <br />
               <small>Soon</small>
             </button>
-
-            <button
-              className="game"
-              style={{ background: "#ffe3a3" }}
-              onClick={() => setMore(!more)}
-            >
+            <button className="game" style={{ background: "#ffe3a3" }} onClick={() => setMore(!more)}>
               <b>More games</b>
               <i>{more ? "▲" : "▼"}</i>
             </button>
@@ -608,36 +389,17 @@ export function App() {
 
           {more && (
             <div className="grid two" style={{ marginTop: 10 }}>
-              <button
-                className="tile"
-                onClick={() => startQuiz({ count: 10 })}
-              >
-                ⏱ Speed Sprint
-                <small>10 questions</small>
+              <button className="tile" onClick={() => startQuiz({ count: 10 })}>
+                ⏱ Speed Sprint<small>10 questions</small>
               </button>
-
               <button className="tile" disabled>
-                ✔️ True or False
-                <small>Soon</small>
+                ✔️ True or False<small>Soon</small>
               </button>
-
-              <button
-                className="tile"
-                disabled={!spinReady}
-                onClick={() => act("/spin")}
-              >
-                🎡 Daily Spin
-                <small>
-                  {spinReady ? "Ready" : "Come back tomorrow"}
-                </small>
+              <button className="tile" disabled={!spinReady} onClick={() => act("/spin")}>
+                🎡 Daily Spin<small>{spinReady ? "Ready" : "Come back tomorrow"}</small>
               </button>
-
-              <button
-                className="tile"
-                onClick={() => setTab("Tap")}
-              >
-                🪙 Tap Fever
-                <small>Tap the coin</small>
+              <button className="tile" onClick={() => setTab("Tap")}>
+                🪙 Tap Fever<small>Tap the coin</small>
               </button>
             </div>
           )}
@@ -648,57 +410,36 @@ export function App() {
                 <span className="tag">Sponsored</span>
                 {sponsor.title}
               </span>
-
               <span>
-                <button onClick={() => setTab("Rewards")}>
-                  View
-                </button>
-
-                <button onClick={() => setHideAd(true)}>
-                  ✕
-                </button>
+                <button onClick={() => setTab("Rewards")}>View</button>
+                <button onClick={() => setHideAd(true)}>✕</button>
               </span>
             </div>
           )}
 
           <h3>Subjects</h3>
-
-          <input
-            placeholder="Search subjects"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
+          <input placeholder="Search subjects" value={search} onChange={(e) => setSearch(e.target.value)} />
           <div className="chips">
             {CATEGORIES.map((c) => (
-              <button
-                key={c}
-                className={`chip ${cat === c ? "on" : ""}`}
-                onClick={() => setCat(c)}
-              >
+              <button key={c} className={`chip ${cat === c ? "on" : ""}`} onClick={() => setCat(c)}>
                 {c}
               </button>
             ))}
           </div>
-
           <div className="chips">
             {DIFFICULTIES.map((d) => {
               const key = d.toLowerCase();
-
               return (
                 <button
                   key={d}
                   className={`chip ${diff === key ? "on" : ""}`}
-                  onClick={() =>
-                    setDiff(diff === key ? "" : key)
-                  }
+                  onClick={() => setDiff(diff === key ? "" : key)}
                 >
                   {d}
                 </button>
               );
             })}
           </div>
-
           <div className="grid two">
             {subjects.map((s: any) => (
               <button
@@ -706,25 +447,17 @@ export function App() {
                 className="subj"
                 disabled={!s.questionCount}
                 onClick={() =>
-                  startQuiz({
-                    subject: s.id,
-                    difficulty: diff || undefined,
-                    count: 5,
-                  })
+                  startQuiz(diff ? { subject: s.id, difficulty: diff, count: 5 } : { subject: s.id, count: 5 })
                 }
               >
                 <span>
                   {s.icon} {s.name}
                 </span>
-
                 <small>{s.questionCount} questions</small>
               </button>
             ))}
           </div>
-
-          {catalog && !subjects.length && (
-            <p className="center">No subjects match.</p>
-          )}
+          {catalog && !subjects.length && <p className="center">No subjects match.</p>}
         </>
       )}
 
@@ -733,50 +466,30 @@ export function App() {
           <button className="coin" onClick={tap}>
             🌾
           </button>
-
-          <div>
-            {combo >= 80 ? "🔥 TAP FEVER!" : "Combo"}
-          </div>
-
+          <div>{combo >= 80 ? "🔥 TAP FEVER!" : "Combo"}</div>
           <div className="bar">
             <s style={{ width: `${combo}%` }} />
           </div>
-
           <div>
             ⚡ {u.energy} / {u.energy_level * 500}
           </div>
-
           <h3>Upgrades</h3>
-
           <div className="grid two">
             <button
               className="tile"
-              disabled={
-                u.multitap_level >= 10 ||
-                u.points < 500 * u.multitap_level
-              }
-              onClick={() =>
-                act("/upgrade", { type: "multitap" })
-              }
+              disabled={u.multitap_level >= 10 || u.points < 500 * u.multitap_level}
+              onClick={() => act("/upgrade", { type: "multitap" })}
             >
               👆 Multitap Lv{u.multitap_level}
-              <br />
-              🪙 {500 * u.multitap_level}
+              <br />🪙 {500 * u.multitap_level}
             </button>
-
             <button
               className="tile"
-              disabled={
-                u.energy_level >= 10 ||
-                u.points < 500 * u.energy_level
-              }
-              onClick={() =>
-                act("/upgrade", { type: "energy" })
-              }
+              disabled={u.energy_level >= 10 || u.points < 500 * u.energy_level}
+              onClick={() => act("/upgrade", { type: "energy" })}
             >
               🔋 Energy Lv{u.energy_level}
-              <br />
-              🪙 {500 * u.energy_level}
+              <br />🪙 {500 * u.energy_level}
             </button>
           </div>
         </div>
@@ -785,23 +498,15 @@ export function App() {
       {tab === "Leaderboard" && (
         <>
           <h2>Leaderboard</h2>
-
           <div className="card">
             <b>🏆 All-time leaders</b>
-
-            {board?.top?.map((p: any, i: number) => (
-              <div
-                className={p.me ? "row me" : "row"}
-                key={i}
-              >
+            {board?.top.map((p: any, i: number) => (
+              <div className={p.me ? "row me" : "row"} key={i}>
                 <span>
                   #{i + 1} {p.name}
                   {p.me ? " (you)" : ""}
                 </span>
-
-                <span>
-                  🪙 {p.points.toLocaleString()}
-                </span>
+                <span>🪙 {p.points.toLocaleString()}</span>
               </div>
             ))}
           </div>
@@ -811,34 +516,23 @@ export function App() {
       {tab === "Rewards" && (
         <>
           <h2>Rewards</h2>
-
           <div className="card center">
             <div style={{ fontSize: 56 }}>🪙</div>
-
             <h2>{u.points.toLocaleString()} pts</h2>
-
-            <button
-              className="gold"
-              onClick={() => setTab("Tap")}
-            >
+            <button className="gold" onClick={() => setTab("Tap")}>
               Play now →
             </button>
           </div>
-
           {taskList("channel", "Telegram")}
           {taskList("social", "Social")}
           {taskList("referral", "Referrals")}
           {taskList("sponsor", "Partners")}
-
           <div className="card">
             <b>Invite friends · +50 pts each</b>
-
             <p>{u.referrals} joined</p>
-
             <button className="gold" onClick={share}>
               Share
             </button>
-
             <button
               onClick={() =>
                 navigator.clipboard.writeText(link).then(
@@ -856,45 +550,17 @@ export function App() {
       {tab === "Profile" && (
         <>
           <h2>Profile</h2>
-
           <div className="card center">
             <div style={{ fontSize: 60 }}>🧑‍🌾</div>
-
             <h3>{name}</h3>
-
             <div className="grid three">
               <div>
-                <h3>#{board?.rank ?? "–"}</h3>
-                Rank
+                <h3>#{board?.rank ?? "–"}</h3>Rank
               </div>
-
               <div>
-                <h3>{u.streak}</h3>
-                Day streak
+                <h3>{u.streak}</h3>Day streak
               </div>
-
               <div>
-                <h3>{u.referrals}</h3>
-                Friends
+                <h3>{u.referrals}</h3>Friends
               </div>
-            </div>
-          </div>
-        </>
-      )}
-
-      <nav>
-        {TABS.map(([label, icon]) => (
-          <button
-            key={label}
-            className={tab === label ? "on" : ""}
-            onClick={() => setTab(label)}
-          >
-            <i>{icon}</i>
-            {label}
-          </button>
-        ))}
-      </nav>
-    </div>
-  );
-}
-
+            
