@@ -578,4 +578,83 @@ export function App() {
             </div>
           </section>
 
-          {taskList("sponsor", "Sponsored que
+          {taskList("sponsor", "Sponsored quests")}
+          {taskList("channel", "Community")}
+          {taskList("social", "Social tasks")}
+          {taskList("referral", "Invite milestones")}
+        </>
+      )}
+
+      {tab === "Profile" && (
+        <>
+          <h1 className="page-title">Profile</h1>
+          <section className="card hero-card">
+            {avatarLarge}
+            <h3>{name}</h3>
+            <div className="balance">{u.points.toLocaleString()} pts</div>
+            <div className="balance-sub">Joined {fmtDate(u.created_at)}</div>
+          </section>
+
+          <section className="card info-card">
+            <div className="section-title">Your stats</div>
+            <div className="row">
+              <span>Rank</span>
+              <b>
+                {board?.top?.some((p: any) => p.me)
+                  ? `#${board.top.findIndex((p: any) => p.me) + 1}`
+                  : "—"}
+              </b>
+            </div>
+            <div className="row">
+              <span>Rounds scored</span>
+              <b>{stats.scored}</b>
+            </div>
+            <div className="row">
+              <span>Accuracy</span>
+              <b>{stats.accuracy}%</b>
+            </div>
+            <div className="row">
+              <span>Day streak</span>
+              <b>🔥 {u.streak}</b>
+            </div>
+            <div className="row">
+              <span>Friends joined</span>
+              <b>{u.referrals}</b>
+            </div>
+          </section>
+
+          <section className="card info-card">
+            <div className="section-title">Recent rounds</div>
+            {!rounds.length && <div className="empty">No rounds yet</div>}
+            {rounds.map((r: any, i: number) => (
+              <div className="row" key={r.id ?? i}>
+                <span>
+                  {r.subject ?? "Mixed quiz"}
+                  <br />
+                  <small className="muted">{fmtDate(r.created_at)}</small>
+                </span>
+                <b>
+                  {r.score ?? "—"}
+                  {r.total ? ` / ${r.total}` : ""}
+                </b>
+              </div>
+            ))}
+          </section>
+        </>
+      )}
+
+      <nav className="nav">
+        {TABS.map(([label, icon]) => (
+          <button
+            key={label}
+            className={tab === label ? "on" : ""}
+            onClick={() => setTab(label)}
+          >
+            <span>{icon}</span>
+            <small>{label}</small>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
