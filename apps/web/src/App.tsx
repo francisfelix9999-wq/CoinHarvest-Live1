@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const API = "https://coinharvest-live1-1.onrender.com/v1/airdrop";
+const ORIGIN = "https://coinharvest-live1-1.onrender.com";
+const AIRDROP = ORIGIN + "/v1/airdrop";
 const tg = () => (window as any).Telegram?.WebApp;
 
 const CSS = `
@@ -24,16 +25,24 @@ button:disabled{opacity:.45}
 .grid{display:grid;gap:10px}
 .two{grid-template-columns:1fr 1fr}
 .three{grid-template-columns:repeat(3,1fr)}
-.game{border-radius:18px;padding:14px 10px;text-align:left;color:#14100a;min-height:120px}
-.game i{display:block;font-style:normal;font-size:38px;text-align:right}
+.game{border-radius:18px;padding:14px 10px;text-align:left;color:#14100a;min-height:110px}
+.game i{display:block;font-style:normal;font-size:34px;text-align:right}
 .tile{background:#1a2133;border-radius:16px;padding:14px;text-align:left}
+.subj{background:#1a2133;border-radius:16px;padding:12px;text-align:left}
+.subj small{display:block;color:#8d96ab;margin-top:4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{background:#1a2133;border-radius:99px;padding:6px 12px;font-size:13px}
+.chip.on{background:#ffc94d;color:#1c1200;font-weight:800}
+input{width:100%;background:#1a2133;color:#f6f1e3;border:1px solid #2a3350;border-radius:12px;padding:10px 12px;font:inherit}
+.opt{display:block;width:100%;text-align:left;background:#1a2133;border-radius:14px;padding:12px 14px;margin:8px 0}
+.opt:hover{outline:1px solid #ffc94d}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid #ffffff12}
 .me{color:#ffc94d;font-weight:800}
 .tag{font-size:11px;color:#ffc94d;border:1px solid #ffc94d;border-radius:6px;padding:1px 5px;margin-right:6px}
 .center{text-align:center}
-.coin{width:220px;height:220px;border-radius:50%;font-size:80px;margin:16px;background:radial-gradient(#ffe08a,#c98a10);box-shadow:0 0 55px #e9a91f;touch-action:manipulation}
 .bar{height:10px;background:#1a2133;border-radius:9px;overflow:hidden;margin:8px 0}
 .bar s{display:block;height:100%;background:#ffc94d}
+.coin{width:220px;height:220px;border-radius:50%;font-size:80px;margin:16px;background:radial-gradient(#ffe08a,#c98a10);box-shadow:0 0 55px #e9a91f;touch-action:manipulation}
 nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);background:#121827f2;padding:8px 0 calc(8px + env(safe-area-inset-bottom));font-size:12px;color:#8d96ab}
 nav button{font-size:12px}
 nav i{display:block;font-style:normal;font-size:22px}
@@ -41,19 +50,27 @@ nav .on{color:#ffc94d;font-weight:800}
 `;
 
 const TABS: [string, string][] = [["Play", "🎮"], ["Leaderboard", "🏆"], ["Rewards", "🎁"], ["Profile", "👤"]];
+const CATEGORIES = ["All", "STEM", "Finance", "Fun"];
+const DIFFICULTIES = ["Easy", "Medium", "Hard"];
 
 export function App() {
   const [tab, setTab] = useState("Play");
   const [data, setData] = useState<any>(null);
   const [board, setBoard] = useState<any>(null);
+  const [catalog, setCatalog] = useState<any>(null);
+  const [round, setRound] = useState<any>(null);
+  const [search, setSearch] = useState("");
+  const [cat, setCat] = useState("All");
+  const [diff, setDiff] = useState("");
+  const [more, setMore] = useState(false);
   const [msg, setMsg] = useState("");
   const [combo, setCombo] = useState(0);
   const [hideAd, setHideAd] = useState(false);
   const pending = useRef(0);
   const sending = useRef(false);
 
-  const call = useCallback(async (path: string, body?: unknown, method = "POST") => {
-    const res = await fetch(API + path, {
+  const call = useCallback(async (url: string, body?: unknown, method = "POST") => {
+    const res = await fetch(url, {
       method,
       headers: {
         Authorization: `tma ${tg()?.initData ?? ""}`,
@@ -67,7 +84,7 @@ export function App() {
   }, []);
 
   const load = useCallback(
-    () => call("/me", undefined, "GET").then(setData).catch((e) => setMsg(e.message)),
+    () => call(AIRDROP + "/me", undefined, "GET").then(setData).catch((e) => setMsg(e.message)),
     [call],
   );
 
@@ -77,7 +94,7 @@ export function App() {
     const taps = Math.min(pending.current, 50);
     pending.current -= taps;
     try {
-      const r = await call("/tap", { taps });
+      const r = await call(AIRDROP + "/tap", { taps });
       setData((d: any) => {
         const extra = pending.current * d.user.multitap_level;
         return { ...d, user: { ...d.user, points: r.points + extra, energy: Math.max(0, r.energy - extra) } };
@@ -96,9 +113,10 @@ export function App() {
       tg()?.ready();
       tg()?.expand();
       load();
+      call(ORIGIN + "/v1/quiz/catalog", undefined, "GET").then(setCatalog).catch(() => {});
     };
     document.head.appendChild(s);
-  }, [load]);
+  }, [load, call]);
 
   useEffect(() => {
     const send = setInterval(flush, 2000);
@@ -120,7 +138,7 @@ export function App() {
     if (!tg()?.initData) return;
     load();
     if (tab === "Leaderboard" || tab === "Profile") {
-      call("/leaderboard", undefined, "GET").then(setBoard).catch((e) => setMsg(e.message));
+      call(AIRDROP + "/leaderboard", undefined, "GET").then(setBoard).catch((e) => setMsg(e.message));
     }
   }, [tab, call, load]);
 
@@ -153,7 +171,7 @@ export function App() {
     buzz();
     try {
       await flush();
-      const r = await call(path, body);
+      const r = await call(AIRDROP + path, body);
       const words: any = { ok: "Reward added!", already: "Already claimed", not_ready: "Complete the task first", unavailable: "Task ended" };
       setMsg(r.error ?? (r.prize ? `You won ${r.prize}!` : words[r.result] ?? "Done!"));
       await load();
@@ -162,8 +180,37 @@ export function App() {
     }
   };
 
+  const startQuiz = async (opts: { subject?: string; difficulty?: string; count?: number }) => {
+    buzz();
+    setMsg("");
+    try {
+      const r = await call(ORIGIN + "/v1/quiz/rounds", opts);
+      setRound({ roundId: r.roundId, questions: r.questions, i: 0, answers: [], result: null });
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  };
+
+  const answer = async (choice: number) => {
+    if (!round) return;
+    buzz();
+    const answers = [...round.answers, choice];
+    if (round.i + 1 < round.questions.length) {
+      setRound({ ...round, i: round.i + 1, answers });
+      return;
+    }
+    try {
+      const result = await call(ORIGIN + `/v1/quiz/rounds/${round.roundId}/submit`, { answers });
+      setRound({ ...round, answers, result });
+      await load();
+    } catch (e: any) {
+      setMsg(e.message);
+      setRound(null);
+    }
+  };
+
   const open = (t: any) => {
-    call(`/tasks/${t.id}/open`).catch((e) => setMsg(e.message));
+    call(AIRDROP + `/tasks/${t.id}/open`).catch((e) => setMsg(e.message));
     if (t.url.startsWith("https://t.me/")) tg()?.openTelegramLink(t.url);
     else tg()?.openLink(t.url);
   };
@@ -200,6 +247,44 @@ export function App() {
     );
   };
 
+  const subjects = (catalog?.subjects ?? []).filter(
+    (s: any) =>
+      (cat === "All" || s.category === cat) &&
+      s.name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
+  const quizView = () => {
+    if (round.result) {
+      const r = round.result;
+      return (
+        <div className="card center">
+          <h2>{r.score} / {r.total} correct</h2>
+          <p className="me">+{r.points} points</p>
+          {r.results.map((res: any, i: number) => (
+            <div className="row" key={res.id} style={{ textAlign: "left" }}>
+              <span>
+                {i + 1}. {res.correct ? "✅ Correct" : "❌ Wrong"}<br />
+                <small>{res.explanation}</small>
+              </span>
+            </div>
+          ))}
+          <button className="gold" onClick={() => setRound(null)}>Done</button>
+        </div>
+      );
+    }
+    const q = round.questions[round.i];
+    return (
+      <div className="card">
+        <small>Question {round.i + 1} of {round.questions.length} · {q.difficulty}</small>
+        <h3>{q.prompt}</h3>
+        {q.options.map((o: string, i: number) => (
+          <button key={i} className="opt" onClick={() => answer(i)}>{o}</button>
+        ))}
+        <button onClick={() => setRound(null)}>Quit</button>
+      </div>
+    );
+  };
+
   return (
     <div className="app">
       <style>{CSS}</style>
@@ -210,7 +295,9 @@ export function App() {
       </header>
       {msg && <div className="card">{msg}</div>}
 
-      {tab === "Play" && (
+      {tab === "Play" && round && quizView()}
+
+      {tab === "Play" && !round && (
         <>
           <div className="hero">
             <span>🏆</span>
@@ -220,23 +307,46 @@ export function App() {
               {u.checked_in ? "✓ Checked in" : "Check in"}
             </button>
           </div>
+
           <div className="card grid three center">
             <button onClick={share}>📨 Invite</button>
             <button onClick={() => setTab("Rewards")}>📢 Telegram</button>
             <button onClick={() => setTab("Rewards")}>✅ Tasks</button>
           </div>
+
           <h3>Quick play</h3>
           <div className="grid three">
-            <button className="game" style={{ background: "#ffe3a3" }} onClick={() => setTab("Tap")}>
-              <b>Tap Fever</b><i>🪙</i>
+            <button className="game" style={{ background: "#ffe3a3" }} onClick={() => startQuiz({ count: 5 })}>
+              <b>Mixed Quiz</b><br /><small>5 questions</small><i>🧠</i>
             </button>
             <button className="game" style={{ background: "#c9f2dc" }} disabled={!spinReady} onClick={() => act("/spin")}>
               <b>{spinReady ? "Lucky Spin" : "Spin used"}</b><i>🎡</i>
             </button>
-            <button className="game" style={{ background: "#e3d9ff" }} onClick={() => setTab("Tap")}>
+            <button className="game" style={{ background: "#e3d9ff" }} onClick={() => setTab("Play")}>
               <b>Upgrades</b><i>⚡</i>
             </button>
           </div>
+          <div className="grid three" style={{ marginTop: 10 }}>
+            <button className="game" style={{ background: "#2a3350", color: "#f6f1e3" }} disabled>
+              <b>Logic Puzzles</b><br /><small>Soon</small>
+            </button>
+            <button className="game" style={{ background: "#2a3350", color: "#f6f1e3" }} disabled>
+              <b>Memory Rush</b><br /><small>Soon</small>
+            </button>
+            <button className="game" style={{ background: "#ffe3a3" }} onClick={() => setMore(!more)}>
+              <b>More games</b><i>{more ? "▲" : "▼"}</i>
+            </button>
+          </div>
+
+          {more && (
+            <div className="grid two" style={{ marginTop: 10 }}>
+              <button className="tile" onClick={() => startQuiz({ count: 10 })}>⏱ Speed Sprint<small>10 questions</small></button>
+              <button className="tile" disabled>✔️ True or False<small>Soon</small></button>
+              <button className="tile" disabled={!spinReady} onClick={() => act("/spin")}>🎡 Daily Spin<small>{spinReady ? "Ready" : "Come back tomorrow"}</small></button>
+              <button className="tile" onClick={() => setTab("Play")}>🪙 Tap Fever<small>Tap screen on Tap tab</small></button>
+            </div>
+          )}
+
           {sponsor && !hideAd && (
             <div className="card row">
               <span><span className="tag">Sponsored</span>{sponsor.title}</span>
@@ -246,25 +356,35 @@ export function App() {
               </span>
             </div>
           )}
-        </>
-      )}
 
-      {tab === "Tap" && (
-        <div className="center">
-          <button className="coin" onClick={tap}>🌾</button>
-          <div>{combo >= 80 ? "🔥 TAP FEVER!" : "Combo"}</div>
-          <div className="bar"><s style={{ width: `${combo}%` }} /></div>
-          <div>⚡ {u.energy} / {u.energy_level * 500}</div>
-          <h3>Upgrades</h3>
-          <div className="grid two">
-            <button className="tile" disabled={u.multitap_level >= 10 || u.points < 500 * u.multitap_level} onClick={() => act("/upgrade", { type: "multitap" })}>
-              👆 Multitap Lv{u.multitap_level}<br />🪙 {500 * u.multitap_level}
-            </button>
-            <button className="tile" disabled={u.energy_level >= 10 || u.points < 500 * u.energy_level} onClick={() => act("/upgrade", { type: "energy" })}>
-              🔋 Energy Lv{u.energy_level}<br />🪙 {500 * u.energy_level}
-            </button>
+          <h3>Subjects</h3>
+          <input placeholder="Search subjects" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="chips">
+            {CATEGORIES.map((c) => (
+              <button key={c} className={`chip ${cat === c ? "on" : ""}`} onClick={() => setCat(c)}>{c}</button>
+            ))}
           </div>
-        </div>
+          <div className="chips">
+            {DIFFICULTIES.map((d) => (
+              <button
+                key={d}
+                className={`chip ${diff === d.toLowerCase() ? "on" : ""}`}
+                onClick={() => setDiff(diff === d.toLowerCase() ? "" : d.toLowerCase())}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+          <div className="grid two">
+            {subjects.map((s: any) => (
+              <button key={s.id} className="subj" disabled={!s.questionCount} onClick={() => startQuiz({ subject: s.id, difficulty: diff || undefined, count: 5 })}>
+                <span>{s.icon} {s.name}</span>
+                <small>{s.questionCount} questions</small>
+              </button>
+            ))}
+          </div>
+          {catalog && !subjects.length && <p className="center">No subjects match.</p>}
+        </>
       )}
 
       {tab === "Leaderboard" && (
@@ -288,7 +408,7 @@ export function App() {
           <div className="card center">
             <div style={{ fontSize: 56 }}>🪙</div>
             <h2>{u.points.toLocaleString()} pts</h2>
-            <button className="gold" onClick={() => setTab("Tap")}>Play now →</button>
+            <button className="gold" onClick={() => setTab("Play")}>Play now →</button>
           </div>
           {taskList("channel", "Telegram")}
           {taskList("social", "Social")}
@@ -322,7 +442,7 @@ export function App() {
 
       <nav>
         {TABS.map(([t, icon]) => (
-          <button key={t} className={tab === t || (tab === "Tap" && t === "Play") ? "on" : ""} onClick={() => setTab(t)}>
+          <button key={t} className={tab === t ? "on" : ""} onClick={() => { setRound(null); setTab(t); }}>
             <i>{icon}</i>{t}
           </button>
         ))}
