@@ -63,4 +63,58 @@ export async function buildServer({ config, logger, db, sessions }: ServerDepend
       const session = sessions.authenticate(extractBearerToken(req.headers.authorization));
       return Number(session.userId);
     } catch {
-      await reply.code(401).send({ error: "Si
+      await reply.code(401).send({ error: "Sign-in required" });
+      return null;
+    }
+  });
+
+  return app;
+}
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const logger = createLogger(config);
+  const { db } = initDatabase(config, logger);
+  const sessions = createSessionService(db, config);
+  const app = await buildServer({ config, logger, db, sessions });
+
+  const { BOT_TOKEN: token, CHANNEL_USERNAME: channel, TELEGRAM_WEBHOOK_SECRET: secret } = process.env;
+  const bot = token && channel && secret ? createAirdropBot(token, channel, db) : undefined;
+  if (bot && token) {
+    registerAirdropRoutes(app, bot, token);
+    app.post(HOOK, { config: { rateLimit: false } }, async (req, reply) => {
+      if (req.headers["x-telegram-bot-api-secret-token"] !== secret) return reply.code(401).send();
+      try {
+        if (!bot.isInited()) await bot.init();
+        await bot.handleUpdate(req.body as Parameters<typeof bot.handleUpdate>[0]);
+      } catch (err) {
+        req.log.error(err);
+      }
+      return { ok: true };
+    });
+  }
+
+  const shutdown = async () => {
+    try {
+      await app.close();
+    } finally {
+      closeDatabase(db);
+    }
+  };
+  process.once("SIGINT", () => void shutdown());
+  process.once("SIGTERM", () => void shutdown());
+
+  await app.listen({ host: config.host, port: config.port });
+
+  if (bot && secret) {
+    await bot.api
+      .setWebhook(`https://coinharvest-live1-1.onrender.com${HOOK}`, { secret_token: secret })
+      .then(() => logger.info("webhook set"))
+      .catch(() => logger.error("webhook failed: check BOT_TOKEN"));
+  }
+}
+
+main().catch((err: unknown) => {
+  process.stderr.write(`Failed to start API: ${err instanceof Error ? err.message : "unknown"}\n`);
+  process.exitCode = 1;
+});
