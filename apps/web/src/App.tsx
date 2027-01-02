@@ -578,4 +578,4 @@ export function App() {
             </div>
           </section>
 
-          <section className="card info-card"
+          {taskList("sponsor", "Sponsored que
