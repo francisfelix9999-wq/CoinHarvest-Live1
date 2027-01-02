@@ -6,7 +6,7 @@ import {
   subjectCounts,
   toClientQuestion,
   type Difficulty,
-} from "@tmb/shared";
+} from "./data/quizzes.js";
 import { pool } from "./store.js";
 
 const POINTS_PER_CORRECT = 10;
