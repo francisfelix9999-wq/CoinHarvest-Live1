@@ -460,3 +460,16 @@ h3 {
 .nav .icon {
   font-size: 22px;
 }
+
+/* Task rows and hero artwork */
+.task-actions {
+  white-space: nowrap;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.hero-art-inline {
+  font-size: 56px;
+  line-height: 1.1;
+}
